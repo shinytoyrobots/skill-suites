@@ -51,7 +51,10 @@ def main(argv):
         undefined.append("precision")
     if m["recall"] is None:
         undefined.append("recall")
-    m["f1"] = 2 * m["precision"] * m["recall"] / (m["precision"] + m["recall"]) if m["precision"] and m["recall"] else None
+    if m["precision"] is not None and m["recall"] is not None:
+        m["f1"] = 2 * m["precision"] * m["recall"] / (m["precision"] + m["recall"]) if m["precision"] + m["recall"] else 0.0
+    else:
+        m["f1"] = None
     if m["f1"] is None:
         undefined.append("f1")
     m["kappa"] = ev.cohen_kappa([(r["human"] == "pass", r["judge"] == "pass") for r in val])
@@ -72,6 +75,8 @@ def main(argv):
     ev.check_record("calibration_report", rep, "calibration-report")
     ev.write_json(exp / "calibration-report.json", rep)
     print(f"calibration {status}: kappa={m['kappa']}, f1={m['f1']} on {len(val)} validation labels ({len(tune)} tune)")
+    if status == "smoke":
+        print("warning: smoke calibration is not a statistical gate; ev-build treats weak smoke results as blocking", file=sys.stderr)
     return 1 if status == "revising" else 0
 
 

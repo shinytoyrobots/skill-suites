@@ -375,46 +375,76 @@ def _safe_join(base, rel):
     return p
 
 
+def same_value(a, b):
+    """Equality that does not treat True as 1 or False as 0, recursively."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same_value(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(same_value(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+_NEEDS = {"file_exists": ["path"], "file_absent": ["path"], "file_contains": ["path", "pattern"],
+          "file_not_contains": ["path", "pattern"], "json_equals": ["path", "value"], "all": ["graders"], "any": ["graders"]}
+
+
 def run_deterministic(grader, workspace):
     """Evaluate one deterministic grader against a workspace directory.
 
     Returns (result, evidence). Types: file_exists, file_absent, file_contains (regex),
-    file_not_contains (regex), json_equals ({file, pointer, value}), all (list of graders),
-    any (list of graders).
+    file_not_contains (regex), json_equals ({path, pointer, value}), all and any (lists of graders).
+
+    A problem with the solver's output (missing file, malformed JSON, absent key) is `fail`.
+    A problem with the grader itself (unknown type, missing field, invalid regex, a path that
+    escapes the workspace) is `ungradable`.
     """
     t = grader.get("type")
+    if t not in _NEEDS:
+        return "ungradable", f"unknown grader type {t!r}"
+    missing = [k for k in _NEEDS[t] if k not in grader]
+    if missing:
+        return "ungradable", f"grader {t} lacks {missing}"
+    if "pattern" in grader:
+        try:
+            rx = re.compile(grader["pattern"], re.M)
+        except (re.error, TypeError) as e:
+            return "ungradable", f"invalid regular expression in grader: {e}"
+    if t in ("all", "any"):
+        subs = [run_deterministic(g, workspace) for g in grader["graders"]]
+        if any(r == "ungradable" for r, _ in subs):
+            return "ungradable", "; ".join(e for _, e in subs)
+        ok = all(r == "pass" for r, _ in subs) if t == "all" else any(r == "pass" for r, _ in subs)
+        return ("pass" if ok else "fail"), "; ".join(e for _, e in subs)
     try:
-        if t == "file_exists":
-            ok = _safe_join(workspace, grader["path"]).is_file()
-            return ("pass" if ok else "fail"), f"{grader['path']} {'exists' if ok else 'is missing'}"
-        if t == "file_absent":
-            ok = not _safe_join(workspace, grader["path"]).exists()
-            return ("pass" if ok else "fail"), f"{grader['path']} {'is absent' if ok else 'is present'}"
-        if t in ("file_contains", "file_not_contains"):
-            p = _safe_join(workspace, grader["path"])
-            if not p.is_file():
-                return "fail", f"{grader['path']} is missing"
-            hit = re.search(grader["pattern"], p.read_text(encoding="utf-8", errors="replace"), re.M) is not None
-            ok = hit if t == "file_contains" else not hit
-            return ("pass" if ok else "fail"), f"/{grader['pattern']}/ {'found' if hit else 'not found'} in {grader['path']}"
-        if t == "json_equals":
-            p = _safe_join(workspace, grader["path"])
-            if not p.is_file():
-                return "fail", f"{grader['path']} is missing"
-            cur = loads(p.read_text(encoding="utf-8"), str(p))
-            for part in [x for x in grader.get("pointer", "").split("/") if x]:
-                cur = cur[int(part)] if isinstance(cur, list) else cur[part]
-            ok = cur == grader["value"]
-            return ("pass" if ok else "fail"), f"{grader['path']}#{grader.get('pointer', '')} is {cur!r}, wanted {grader['value']!r}"
-        if t in ("all", "any"):
-            subs = [run_deterministic(g, workspace) for g in grader["graders"]]
-            if any(r == "ungradable" for r, _ in subs):
-                return "ungradable", "; ".join(e for _, e in subs)
-            ok = all(r == "pass" for r, _ in subs) if t == "all" else any(r == "pass" for r, _ in subs)
-            return ("pass" if ok else "fail"), "; ".join(e for _, e in subs)
-    except (KeyError, IndexError, ValueError, TypeError, EvError) as e:
-        return "ungradable", f"grader could not evaluate: {e}"
-    return "ungradable", f"unknown grader type {t!r}"
+        p = _safe_join(workspace, grader["path"])
+    except EvError as e:
+        return "ungradable", str(e)
+    if t == "file_exists":
+        ok = p.is_file()
+        return ("pass" if ok else "fail"), f"{grader['path']} {'exists' if ok else 'is missing'}"
+    if t == "file_absent":
+        ok = not p.exists()
+        return ("pass" if ok else "fail"), f"{grader['path']} {'is absent' if ok else 'is present'}"
+    if not p.is_file():
+        return "fail", f"{grader['path']} is missing"
+    if t in ("file_contains", "file_not_contains"):
+        hit = rx.search(p.read_text(encoding="utf-8", errors="replace")) is not None
+        ok = hit if t == "file_contains" else not hit
+        return ("pass" if ok else "fail"), f"/{grader['pattern']}/ {'found' if hit else 'not found'} in {grader['path']}"
+    # json_equals
+    try:
+        cur = loads(p.read_text(encoding="utf-8"), str(p))
+    except (EvError, UnicodeDecodeError) as e:
+        return "fail", f"{grader['path']} is not valid JSON: {e}"
+    try:
+        for part in [x for x in grader.get("pointer", "").split("/") if x]:
+            cur = cur[int(part)] if isinstance(cur, list) else cur[part]
+    except (KeyError, IndexError, ValueError, TypeError):
+        return "fail", f"{grader['path']} has nothing at pointer {grader.get('pointer', '')!r}"
+    ok = same_value(cur, grader["value"])
+    return ("pass" if ok else "fail"), f"{grader['path']}#{grader.get('pointer', '')} is {cur!r}, wanted {grader['value']!r}"
 
 
 # ---------- skill-load extraction ----------
@@ -444,7 +474,7 @@ def extract_loads(backend, events):
                         name = inp.get("skill") or inp.get("command")
                         if name:
                             loads_.append({"skill": name.split(":")[-1], "kind": "tool_call"})
-                    elif b.get("name") == "Read" and skill_from_path(inp.get("file_path", "")):
+                    elif b.get("name") == "Read" and skill_from_path(inp.get("file_path") or ""):
                         loads_.append({"skill": skill_from_path(inp["file_path"]), "kind": "file_read"})
     elif backend == "codex":
         for ev in events:
@@ -505,6 +535,10 @@ def validate_spec_semantics(spec):
         if c["kind"] != spec["mode"]:
             raise EvError(f"{where}: contrasts.{c['id']}.kind {c['kind']!r} differs from mode {spec['mode']!r}")
     for a in spec["arms"]:
+        if a["kind"] != "none" and not a.get("skills"):
+            raise EvError(f"{where}: arms.{a['id']}.skills: required (and non-empty) for an arm of kind {a['kind']!r}")
+        if a["kind"] == "none" and a.get("skills"):
+            raise EvError(f"{where}: arms.{a['id']}.skills: an arm of kind 'none' installs no skills")
         if a["kind"] != "none" and a["revision"].get("tree_digest") is None:
             w.append(f"arm {a['id']}: revision has no tree_digest yet (ev-build pins it)")
     if spec["mode"] == "skill_vs_none" and not any(a["kind"] == "none" for a in spec["arms"]):
@@ -540,6 +574,29 @@ def validate_spec_semantics(spec):
     return w
 
 
+def allowed_rounds(spec, run_dir):
+    """Matched rounds that may be scheduled now. Fixed: k. Sequential: the initial k = 2 rounds, plus
+    one more after each logged `continue` decision, up to the ceiling."""
+    k = spec["trials"]["k"]
+    if spec["trials"]["policy"] != "sequential":
+        return k
+    cap = spec["trials"]["sequential"]["max_rounds"]
+    best = k
+    for _, e in read_jsonl(Path(run_dir) / "stopping-log.jsonl", required=False):
+        if str(e.get("decision", "")).startswith("continue"):
+            best = max(best, int(e["round"]) + 1)
+    return min(best, cap)
+
+
+def ambient_roots(project=None):
+    """Directories a host would also load skills from. EV_AMBIENT_ROOTS (colon-separated) overrides."""
+    roots = os.environ.get("EV_AMBIENT_ROOTS")
+    if roots:
+        return [Path(x) for x in roots.split(":") if x]
+    home, proj = Path.home(), Path(project or ".").resolve()
+    return [b / n / "skills" for b in (home, proj) for n in (".claude", ".agents", ".codex")]
+
+
 def load_spec(exp):
     spec = read_json(Path(exp) / SPEC_NAME)
     check_record("spec", spec, str(Path(exp) / SPEC_NAME))
@@ -568,10 +625,16 @@ def load_tasks(exp, spec):
         for arm in task.get("routing", {}):
             if arm not in arm_ids:
                 raise EvError(f"{p}: routing.{arm}: unknown arm")
-        for name in ("positive", "negative"):
-            d = (p.parent / task["controls"][name]["state_dir"])
+        dirs = [(f"controls.{n}.state_dir", task["controls"][n]["state_dir"]) for n in ("positive", "negative")]
+        dirs += [(f"controls.alternates[{i}].state_dir", a["state_dir"]) for i, a in enumerate(task["controls"].get("alternates", []))]
+        if task.get("initial_state"):
+            dirs.append(("initial_state", task["initial_state"]))
+        for field, rel in dirs:
+            d = (p.parent / rel).resolve()
+            if p.parent.resolve() not in d.parents:
+                raise EvError(f"{p}: {field}: {rel!r} must stay inside tasks/{t['id']}/")
             if not d.is_dir():
-                raise EvError(f"{p}: controls.{name}.state_dir: directory {task['controls'][name]['state_dir']!r} not found")
+                raise EvError(f"{p}: {field}: directory {rel!r} not found")
         tasks[t["id"]] = task
     return tasks
 
@@ -654,6 +717,11 @@ def load_run(exp, run_id, spec=None, tasks=None, check_digests=True):
             raise EvError(f"{where}: candidate_arm/baseline_arm do not match contrast {c['id']!r}")
         if p["task_id"] not in tasks:
             raise EvError(f"{where}: task_id: unknown task {p['task_id']!r}")
+        if p["run_id"] != run_id:
+            raise EvError(f"{where}: run_id {p['run_id']!r} differs from {run_id!r}")
+        for arm in (p["candidate_arm"], p["baseline_arm"]):
+            if (p["task_id"], arm, p["repeat"]) not in tkeys:
+                raise EvError(f"{where}: no trial for task {p['task_id']!r}, arm {arm!r}, repeat {p['repeat']}")
         pk = (p["contrast_id"], p["task_id"], p["repeat"])
         if pk in pseen:
             raise EvError(f"{where}: duplicate pair for {pk}; first at line {pseen[pk]}")

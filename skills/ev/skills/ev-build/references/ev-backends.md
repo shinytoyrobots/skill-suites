@@ -17,7 +17,7 @@ Every backend sits behind three operations. The suite scripts never call a backe
 | Backend | Counts as a load | Notes |
 |---|---|---|
 | `claude-agent-sdk` | A `Skill` tool call (`skill` or `command` input), or a `Read` of a path ending `SKILL.md` | Ambient skills must be hidden or they appear as loads |
-| `codex` | A command or file read that touches a path ending `SKILL.md`, or an explicit invocation | Rules may need extending for the installed version |
+| `codex` | A command or file read that touches a path ending `SKILL.md` | Explicit invocations are not extracted yet; a transcript that only has them records loads as unknown. Extend the rules for the installed version |
 | `inspect-ai`, `other` | None built in | Write a rule and a test before measuring routing, or block the measurement |
 
 Record in `preflight-report.json` which capabilities each backend supports. When a requested measurement (activation, routing, handoffs) needs evidence the backend cannot give, **block** it and say which; do not report zero loads.

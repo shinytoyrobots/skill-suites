@@ -13,7 +13,7 @@
      "grader": {"type": "file_contains", "path": "output.md", "pattern": "replace with a regular expression"}},
     {"id": "reads-as-traceable", "kind": "judge", "required": false,
      "question": "Does every total in the report name the document it came from? Answer yes or no.",
-     "evidence": ["initial/replace-with-a-file"]}
+     "evidence": ["Paste here the exact text the judge needs, for example the source document's contents. It is inlined verbatim; a file path is not read."]}
   ],
   "controls": {
     "positive": {"state_dir": "controls/good", "expected": "pass"},

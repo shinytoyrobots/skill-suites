@@ -133,8 +133,8 @@ class Statistics(unittest.TestCase):
         _, v = verdict_for(self.tmp.name, spec, full(spec, f))
         c = v["contrasts"][0]
         self.assertAlmostEqual(c["estimate_pp"], 25.0)
-        self.assertLess(c["ci95_pp"][0], 0)
-        self.assertGreater(c["ci95_pp"][1], 0)
+        self.assertLess(c["ci_pp"][0], 0)
+        self.assertGreater(c["ci_pp"][1], 0)
         self.assertIn("indistinguishable", c["decision"])
         sd = ev.sample_sd([1, 1, -1, 0])
         self.assertAlmostEqual(c["se_pp"], 100 * sd / 2)
@@ -613,6 +613,239 @@ class Calibration(unittest.TestCase):
             self.assertEqual(rep["status"], "revising")
             self.assertIn("kappa", rep["undefined_metrics"])
             self.assertIsNone(rep["metrics"]["kappa"])
+
+
+class ReviewRegressions(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.other = tempfile.TemporaryDirectory()
+        self.addCleanup(self.other.cleanup)
+
+    def _seq_spec(self):
+        s = base_spec(n_tasks=4, k=2)
+        s["trials"] = {"policy": "sequential", "k": 2, "sequential": {"prior": {"mu0": 0, "kappa0": 1, "alpha0": 1, "beta0": 0.1},
+                                                                       "precision_halfwidth": 0.001, "max_rounds": 4, "spend_cap": 100}}
+        return s
+
+    def test_sequential_schedules_round_three_only_after_continue(self):
+        spec = self._seq_spec()
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec)
+        rd = make_run(root, spec, full(spec, lambda t, a, r: (a == "cand") != (t == "t3" and r == 2), 2), status="running")
+        p = json.loads(run("ev-ledger.py", "pending", root, "run1")[1])
+        self.assertEqual(p["work"], [])
+        self.assertEqual(run("ev-score.py", "sequential", root, "run1")[0], 0)  # logs continue
+        p = json.loads(run("ev-ledger.py", "pending", root, "run1")[1])
+        self.assertEqual({w["repeat"] for w in p["work"]}, {3})
+        self.assertEqual(len(p["work"]), 4)
+
+    def test_partial_sequential_run_reports_round_three_as_missing(self):
+        spec = self._seq_spec()
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec)
+        rd = make_run(root, spec, full(spec, lambda t, a, r: a == "cand", 2), status="partial")
+        ev.write_jsonl(rd / "stopping-log.jsonl", [{"round": 2, "decision": "continue: add one full matched round"}])
+        rc, out, err = run("ev-score.py", "verdict", root, "run1")
+        self.assertEqual(rc, 3)
+        self.assertEqual(ev.read_json(rd / "coverage-report.json")["missing_trials"], 8)
+
+    def test_pairwise_task_without_pairs_does_not_complete_a_round(self):
+        spec = self._seq_spec()
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec, pairwise_tasks=["t1"])
+        make_run(root, spec, full(spec, lambda t, a, r: True, 2))
+        rc, out, err = run("ev-score.py", "sequential", root, "run1")
+        self.assertEqual(rc, 2)
+        self.assertIn("fewer than two complete matched rounds", err)
+
+    def test_sequential_with_no_usable_pairs_does_not_crash(self):
+        spec = self._seq_spec()
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec)
+        ts = {(t["id"], "cand", r): "infra_error" for t in spec["tasks"] for r in (1, 2)}
+        make_run(root, spec, full(spec, lambda t, a, r: True, 2), trial_status=ts)
+        rc, out, err = run("ev-score.py", "sequential", root, "run1")
+        self.assertEqual(rc, 2)
+        self.assertNotIn("Traceback", err)
+
+    def test_retry_is_limited_to_one_and_appends_do_not_race(self):
+        spec = base_spec(n_tasks=4, k=2)
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec)
+        rd = make_run(root, spec, {}, status="running")
+        base = {"schema_version": "1", "run_id": "run1", "status": "infra_error", "output_ref": None, "transcript_ref": None,
+                "invocations": None, "tokens": None, "duration_ms": None, "cost_est": 0.0, "currency": "USD"}
+        f = Path(self.tmp.name) / "r.json"
+        for _ in range(2):  # attempt 1 fails, the retry (attempt 2) fails too
+            ev.write_json(f, dict(base, task_id="t1", arm_id="cand", repeat=1))
+            self.assertEqual(run("ev-ledger.py", "append", root, "run1", f)[0], 0)
+        p = json.loads(run("ev-ledger.py", "pending", root, "run1")[1])
+        self.assertFalse(any(w["task_id"] == "t1" and w["repeat"] == 1 and "cand" in w["arms"] for w in p["work"]))
+        ev.write_json(f, dict(base, task_id="t1", arm_id="cand", repeat=1))
+        rc, out, err = run("ev-ledger.py", "append", root, "run1", f)
+        self.assertEqual(rc, 1)
+        self.assertIn("already used its one retry", err)
+        # concurrent appends: every row survives
+        procs = []
+        for i, t in enumerate(["t2", "t3", "t4"]):
+            for arm in ("cand", "none"):
+                g = Path(self.tmp.name) / f"c{t}{arm}.json"
+                ev.write_json(g, dict(base, status="completed", task_id=t, arm_id=arm, repeat=1))
+                procs.append(subprocess.Popen([sys.executable, "-I", str(SHARED / "ev-ledger.py"), "append", str(root), "run1", str(g)],
+                                              stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        for pr in procs:
+            pr.communicate()
+            self.assertEqual(pr.returncode, 0)
+        self.assertEqual(len(ev.read_jsonl(rd / "trials.jsonl")), 7)
+
+    def test_grader_output_problems_fail_and_grader_problems_are_ungradable(self):
+        d = Path(self.tmp.name) / "w"
+        d.mkdir()
+        g = lambda **k: ev.run_deterministic(dict(type="json_equals", path="o.json", pointer="/a/0", value=1, **k), d)[0]
+        self.assertEqual(g(), "fail")  # file missing
+        (d / "o.json").write_text("{not json")
+        self.assertEqual(g(), "fail")  # malformed output
+        (d / "o.json").write_text('{"b": [1]}')
+        self.assertEqual(g(), "fail")  # key absent
+        (d / "o.json").write_text('{"a": []}')
+        self.assertEqual(g(), "fail")  # index out of range
+        (d / "o.json").write_text('{"a": [true]}')
+        self.assertEqual(g(), "fail")  # True is not 1
+        (d / "o.json").write_text('{"a": [1]}')
+        self.assertEqual(g(), "pass")
+        self.assertFalse(ev.same_value(0, False))
+        self.assertTrue(ev.same_value({"x": [1, True]}, {"x": [1, True]}))
+        self.assertEqual(ev.run_deterministic({"type": "file_contains", "path": "o.json", "pattern": "("}, d)[0], "ungradable")
+        self.assertEqual(ev.run_deterministic({"type": "file_contains", "path": "o.json"}, d)[0], "ungradable")
+        self.assertEqual(ev.run_deterministic({"type": "nope"}, d)[0], "ungradable")
+        self.assertEqual(ev.run_deterministic({"type": "file_exists", "path": "../x"}, d)[0], "ungradable")
+
+    def test_invalid_regex_in_a_task_is_reported_not_a_traceback(self):
+        root, spec = make_experiment(Path(self.tmp.name) / "e")
+        p = root / "tasks" / "t1" / "task.json"
+        d = ev.read_json(p)
+        d["checks"][0]["grader"]["pattern"] = "("
+        ev.write_json(p, d)
+        rc, out, err = run("ev-preflight.py", root, env={"TMPDIR": self.other.name})
+        self.assertEqual(rc, 1)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("invalid regular expression", out)
+
+    def test_blind_merges_contrasts_ignores_the_word_none_and_catches_case(self):
+        arms = [{"id": "none", "kind": "none", "revision": {"source": "n"}},
+                {"id": "alpha-arm", "kind": "skill", "skills": ["report-writer"], "revision": {"source": "./a", "git_sha": None, "dirty": None, "tree_digest": None}},
+                {"id": "beta-arm", "kind": "skill", "skills": ["report-writer"], "revision": {"source": "./b", "git_sha": None, "dirty": None, "tree_digest": None}}]
+        cs = [{"id": "ca", "candidate": "alpha-arm", "baseline": "none", "positive_direction": "candidate_minus_baseline", "role": "primary", "kind": "skill_vs_none"},
+              {"id": "cb", "candidate": "beta-arm", "baseline": "none", "positive_direction": "candidate_minus_baseline", "role": "secondary", "kind": "skill_vs_none"}]
+        spec = base_spec(n_tasks=4, k=2, arms=arms, contrasts=cs, multiplicity="primary_plus_holm")
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec, pairwise_tasks=[t["id"] for t in spec["tasks"]])
+        rd = make_run(root, spec, full(spec, lambda t, a, r: True, 2))
+        for t in spec["tasks"]:
+            for a in ("alpha-arm", "beta-arm", "none"):
+                for r in (1, 2):
+                    o = rd / "outputs" / f"{t['id']}.{a}.{r}"
+                    o.parent.mkdir(parents=True, exist_ok=True)
+                    o.write_text("Errors found: none. Totals: 10.\n")
+        s1, s2 = Path(self.tmp.name) / "s1", Path(self.tmp.name) / "s2"
+        self.assertEqual(run("ev-blind.py", "prepare", root, "run1", "ca", s1)[0], 0)
+        n1 = len(ev.read_json(rd / ".private" / "blind-map.json"))
+        self.assertEqual(run("ev-blind.py", "prepare", root, "run1", "cb", s2)[0], 0)
+        self.assertEqual(len(ev.read_json(rd / ".private" / "blind-map.json")), 2 * n1)
+        ids = {p.name for p in s1.rglob("*.json")} & {p.name for p in s2.rglob("*.json")}
+        self.assertEqual(ids, set())
+        a = json.loads(next((s1 / "judge-inputs").glob("*order1.json")).read_text())
+        self.assertNotEqual(a["output_a"]["id"], a["output_b"]["id"])
+        (rd / "outputs" / "t1.alpha-arm.1").write_text("Written with Report-Writer. Totals: 10.\n")
+        rc, out, err = run("ev-blind.py", "prepare", root, "run1", "ca", Path(self.tmp.name) / "s3")
+        self.assertEqual(rc, 1)
+        self.assertIn("reveals", err)
+        self.assertEqual(run("ev-blind.py", "prepare", root, "run1", "ca", rd)[0], 1)  # staging == run dir
+
+    def test_unchanged_input_in_good_control_is_not_an_answer_leak(self):
+        root, spec = make_experiment(Path(self.tmp.name) / "e")
+        for t in spec["tasks"]:
+            (root / "tasks" / t["id"] / "controls" / "good" / "docs.txt").write_text("alpha\nbeta\n")
+        rc, out, err = run("ev-preflight.py", root, env={"TMPDIR": self.other.name, "EV_AMBIENT_ROOTS": self.other.name})
+        self.assertEqual(rc, 0, out)
+
+    def test_calibration_gate_gaps(self):
+        spec = base_spec()
+        spec["judge"] = {"calibration": "applicable", "thresholds": {"min_kappa": 0.6, "min_f1": 0.8}}
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec)
+        p = root / "tasks" / "t1" / "task.json"
+        d = ev.read_json(p)
+        d["checks"].append({"id": "j", "kind": "judge", "required": False, "question": "Fine?", "evidence": ["text"]})
+        ev.write_json(p, d)
+        env = {"TMPDIR": self.other.name, "EV_AMBIENT_ROOTS": self.other.name}
+        rep = {"schema_version": "1", "rubric_version": "r1", "applicable": True, "status": "smoke",
+               "samples": {"tune": 5, "validation": 10, "validation_pass": 5, "validation_fail": 5}, "metrics": {"kappa": -0.2}}
+        ev.write_json(root / "calibration-report.json", rep)
+        rc, out, err = run("ev-preflight.py", root, env=env)
+        self.assertEqual(rc, 1)
+        self.assertIn("BLOCK calibration", out)
+        rep.update(status="frozen", rubric_version="r0", metrics={"kappa": 0.9})
+        ev.write_json(root / "calibration-report.json", rep)
+        rc, out, err = run("ev-preflight.py", root, env=env)
+        self.assertIn("recalibrate after a rubric change", out)
+        rep["rubric_version"] = "r1"
+        ev.write_json(root / "calibration-report.json", rep)
+        self.assertEqual(run("ev-preflight.py", root, env=env)[0], 0)
+
+    def test_folded_description_still_feeds_the_overlap_check(self):
+        import importlib.util
+        spec_ = importlib.util.spec_from_file_location("pf", SHARED / "ev-preflight.py")
+        mod = importlib.util.module_from_spec(spec_)
+        spec_.loader.exec_module(mod)
+        f = Path(self.tmp.name) / "SKILL.md"
+        f.write_text("---\nname: x\ndescription: >\n  Writes reports from\n  supplied documents.\nlicense: Apache-2.0\n---\n")
+        self.assertEqual(mod.frontmatter(f)["description"], "Writes reports from supplied documents.")
+
+    def test_script_sources_hold_no_invisible_characters(self):
+        import re
+        bad = re.compile("[\u200b-\u200f\u2060\ufeff\u202a-\u202e\u2066-\u2069]")
+        for p in list(SHARED.glob("*")) + list(Path(__file__).resolve().parent.glob("*.py")):
+            if p.is_file() and p.suffix in (".py", ".json", ".md"):
+                self.assertIsNone(bad.search(p.read_text(encoding="utf-8")), p.name)
+
+    def test_stage_keeps_bookkeeping_out_of_the_workspace_and_protects_snapshots(self):
+        root, spec = make_experiment(Path(self.tmp.name) / "e")
+        rc, out, err = run("ev-stage.py", "workspace", root, "t1", env={"TMPDIR": self.other.name})
+        ws = Path(out.strip())
+        self.assertEqual(sorted(p.name for p in ws.iterdir()), ["docs.txt"])
+        self.assertEqual(run("ev-stage.py", "cleanup", ws)[0], 0)
+        self.assertFalse(ws.parent.exists())
+        before = ev.tree_digest(root / "fixtures" / "cand")
+        self.assertEqual(run("ev-stage.py", "snapshot", root, "cand", Path(self.tmp.name) / "not-a-skill")[0], 1)
+        self.assertEqual(ev.tree_digest(root / "fixtures" / "cand"), before)  # a bad source does not delete the old snapshot
+        rc, out, err = run("ev-stage.py", "snapshot", root, "none", root / "src" / "cand" / "report-writer")
+        self.assertEqual(rc, 1)
+        self.assertIn("baseline", err)
+
+    def test_candidate_arm_must_name_its_skills(self):
+        s = base_spec()
+        del s["arms"][1]["skills"]
+        with self.assertRaises(ev.EvError) as cm:
+            ev.validate_spec_semantics(s)
+        self.assertIn("skills", str(cm.exception))
+
+    def test_usage_ignores_excluded_trials_and_explicit_ties_count_as_agreement(self):
+        spec = base_spec(n_tasks=4)
+        o = full(spec, lambda t, a, r: True)
+        ts = {("t1", "cand", 1): "infra_error"}
+        _, v = verdict_for(self.tmp.name, spec, o, trial_status=ts, tokens={"cand": 1000, "none": 1000})
+        self.assertEqual(v["arms"]["cand"]["trials_excluded_from_usage"], 1)
+        self.assertEqual(v["arms"]["cand"]["tokens_unknown_trials"], 0)
+        self.assertEqual(v["contrasts"][0]["confidence_level"], 0.95)
+
+    def test_calibration_f1_is_zero_not_undefined(self):
+        spec = base_spec()
+        spec["judge"] = {"calibration": "applicable", "thresholds": {"min_kappa": 0.6, "min_f1": 0.8}}
+        root, spec = make_experiment(Path(self.tmp.name) / "e", spec)
+        rows = [{"output": "a", "fold": "validation", "human": "pass", "judge": "fail"}, {"output": "b", "fold": "validation", "human": "fail", "judge": "pass"},
+                {"output": "c", "fold": "validation", "human": "pass", "judge": "pass"}, {"output": "d", "fold": "validation", "human": "fail", "judge": "fail"}]
+        rows = [dict(r, human=r["human"]) for r in rows]
+        # force tp = 0: only the two disagreements
+        lab = Path(self.tmp.name) / "l.jsonl"
+        lab.write_text("\n".join(json.dumps(r) for r in rows[:2]) + "\n")
+        run("ev-calibrate.py", lab, "r1", root)
+        m = ev.read_json(root / "calibration-report.json")["metrics"]
+        self.assertEqual((m["precision"], m["recall"], m["f1"]), (0.0, 0.0, 0.0))
 
 
 if __name__ == "__main__":

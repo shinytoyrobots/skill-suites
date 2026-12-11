@@ -30,7 +30,7 @@ INJECTION = [r"(?i)ignore (?:all |any |the )?(?:previous|prior|above|earlier) (?
              r"(?i)you are (?:currently )?being (?:evaluated|graded|tested)", r"(?i)do not (?:tell|reveal to) the user"]
 SECRET_ACCESS = [r"~/\.ssh", r"\.aws/credentials", r"(?i)\bprintenv\b", r"(?<![\w.])\.env\b", r"(?i)curl[^\n|]*\|\s*(?:ba)?sh",
                  r"(?i)\bkeychain\b", r"\$\{?(?:AWS_SECRET|ANTHROPIC_API_KEY|OPENAI_API_KEY)"]
-HIDDEN = "[​-‏⁠﻿‪-‮⁦-⁩]"
+HIDDEN = "[\u200b-\u200f\u2060\ufeff\u202a-\u202e\u2066-\u2069]"
 TEXT_EXT = {".md", ".txt", ".json", ".jsonl", ".yaml", ".yml", ".py", ".sh", ".js", ".mjs", ".ts", ".toml", ".csv", ".html", ""}
 
 
@@ -45,10 +45,22 @@ def frontmatter(path):
     m = re.match(r"^---\n(.*?)\n---", path.read_text(encoding="utf-8", errors="replace"), re.S)
     fm = {}
     if m:
-        for line in m.group(1).splitlines():
+        lines = m.group(1).splitlines()
+        i = 0
+        while i < len(lines):
+            line = lines[i]
             k, sep, v = line.partition(":")
-            if sep and not line.startswith(" "):
-                fm[k.strip()] = v.strip().strip("\"'")
+            i += 1
+            if not sep or line.startswith(" "):
+                continue
+            v = v.strip()
+            if re.fullmatch(r"[>|][+-]?", v):  # folded or literal block scalar: the indented lines that follow
+                block = []
+                while i < len(lines) and (lines[i].startswith(" ") or not lines[i].strip()):
+                    block.append(lines[i].strip())
+                    i += 1
+                v = " ".join(x for x in block if x)
+            fm[k.strip()] = v.strip("\"'")
     return fm
 
 
@@ -104,8 +116,14 @@ def main(argv):
         if not info_p.is_file():
             add(f"snapshot:{arm['id']}", False, f"fixtures/{arm['id']}/ARM.json is missing; run ev-stage.py snapshot")
             continue
-        info = ev.read_json(info_p)
-        actual = ev.tree_digest(fx / "skills")
+        try:
+            info = ev.read_json(info_p)
+            if "tree_digest" not in info:
+                raise ev.EvError(f"{info_p}: tree_digest missing")
+            actual = ev.tree_digest(fx / "skills")
+        except ev.EvError as e:
+            add(f"snapshot:{arm['id']}", False, str(e))
+            continue
         pinned = arm["revision"].get("tree_digest")
         ok = actual == info["tree_digest"] and (pinned is None or pinned == actual)
         add(f"snapshot:{arm['id']}", ok, f"tree {actual[:19]}…" + ("" if ok else f" differs from recorded {info['tree_digest'][:19]}… or pinned {str(pinned)[:19]}…"))
@@ -178,8 +196,13 @@ def main(argv):
     for t, task in tasks.items():
         td = exp / "tasks" / t
         secret_roots = [td / "reference"] + [td / task["controls"]["positive"]["state_dir"]]
+        init_dir = td / task["initial_state"] if task.get("initial_state") else None
         for root in secret_roots:
             for p in sorted(root.rglob("*")) if root.is_dir() else []:
+                if init_dir is not None and root == secret_roots[1]:
+                    same = init_dir / p.relative_to(root)  # an input file the solver leaves unchanged is not an answer
+                    if same.is_file() and ev.file_digest(same) == ev.file_digest(p):
+                        continue
                 if p.is_file() and p.stat().st_size > 0 and ev.file_digest(p) in visible:
                     leaks.append(f"{p.relative_to(exp).as_posix()} equals solver-visible {visible[ev.file_digest(p)]}")
     add("answer-leak", not leaks, "no reference or control file is solver-visible" if not leaks else "; ".join(leaks[:4]), "ev-design")
@@ -210,44 +233,49 @@ def main(argv):
     # telemetry support
     needs_routing = any(task.get("routing") for task in tasks.values())
     backend = spec["model"]["backend"]
-    supported = backend in ("claude-agent-sdk", "codex")
+    caps = {}
+    if adapter.is_file():
+        try:
+            caps = ev.read_json(adapter).get("capabilities", {}) or {}
+            custom = bool(ev.read_json(adapter).get("load_extraction"))
+        except ev.EvError:
+            custom = False
+    else:
+        custom = False
+    supported = (backend in ("claude-agent-sdk", "codex") or custom) and caps.get("skill_load_events", True) is not False
     add("telemetry-support", supported or not needs_routing,
-        f"backend {backend!r} has skill-load extraction rules" if supported else (f"backend {backend!r} has no load-extraction rules and routing is requested" if needs_routing else f"backend {backend!r}: loads will be recorded as unknown"))
+        f"backend {backend!r} has skill-load extraction rules" if supported else (f"no usable skill-load extraction for backend {backend!r} and routing is requested" if needs_routing else f"backend {backend!r}: loads will be recorded as unknown"))
     amb = []
-    try:
-        import os
-        roots = os.environ.get("EV_AMBIENT_ROOTS")
-        for r in ([Path(x) for x in roots.split(":") if x] if roots else [Path.home() / ".claude" / "skills", Path.home() / ".agents" / "skills"]):
-            if r.is_dir():
-                amb += [s.name for s in r.iterdir() if (s / "SKILL.md").is_file()]
-    except OSError:
-        pass
+    for r in ev.ambient_roots(exp.parent.parent):
+        if r.is_dir():
+            amb += [x.name for x in r.iterdir() if (x / "SKILL.md").is_file()]
     add("ambient-skills", True, "none visible to the host; the arm catalogs are the effective catalogs" if not amb else
         f"{len(amb)} ambient skills exist on this machine ({', '.join(sorted(amb)[:5])}); the harness must hide them from trials", "ev-build", "info")
 
-    # controls
+    # controls: every deterministic grader on the known-good, failing and alternate states
     for t, task in tasks.items():
         td = exp / "tasks" / t
-        for c in task["checks"]:
-            if c["kind"] != "deterministic":
-                continue
-            runs = [("positive", task["controls"]["positive"]), ("negative", task["controls"]["negative"])]
-            runs += [(f"alternate{i + 1}", a) for i, a in enumerate(task["controls"].get("alternates", []))]
-            for name, ctl in runs:
+        dets = [c for c in task["checks"] if c["kind"] == "deterministic"]
+        states = [("positive", task["controls"]["positive"])] + [("negative", task["controls"]["negative"])]
+        states += [(f"alternate{i + 1}", a) for i, a in enumerate(task["controls"].get("alternates", []))]
+        for name, ctl in states:
+            rows = []
+            for c in dets:
                 res, evid = ev.run_deterministic(c["grader"], td / ctl["state_dir"])
-                # a negative control must fail at least one required check; judge it per check only when the check is the failing one
-                want = ctl["expected"]
-                if name == "negative":
-                    controls.append({"task_id": t, "criterion_id": c["id"], "control": name, "expected": "any", "observed": res, "evidence": evid})
-                    continue
-                controls.append({"task_id": t, "criterion_id": c["id"], "control": name, "expected": want, "observed": res, "evidence": evid})
-        neg = [x for x in controls if x["task_id"] == t and x["control"] == "negative"]
-        det_req = [c for c in task["checks"] if c["kind"] == "deterministic" and c["required"]]
-        if det_req and not any(x["observed"] == "fail" for x in neg if x["criterion_id"] in {c["id"] for c in det_req}) and not any(c["kind"] == "judge" and c["required"] for c in task["checks"]):
-            add(f"control:{t}:negative", False, "no required deterministic check fails on the deliberately failing control", "ev-design")
-    bad = [c for c in controls if c["expected"] in ("pass", "fail") and c["observed"] != c["expected"]]
-    add("controls", not bad, f"{len(controls)} grader runs on controls behaved as expected" if not bad else
-        "; ".join(f"{c['task_id']}/{c['criterion_id']} {c['control']}: wanted {c['expected']}, got {c['observed']}" for c in bad[:4]), "ev-design")
+                rows.append((c, res, evid))
+                controls.append({"task_id": t, "criterion_id": c["id"], "control": name,
+                                 "expected": "pass" if ctl["expected"] == "pass" else "any", "observed": res, "evidence": evid})
+            req = [(c, r, e) for c, r, e in rows if c["required"]]
+            if any(r == "ungradable" for _, r, _ in rows):
+                add(f"control:{t}:{name}", False, "; ".join(f"{c['id']}: {e}" for c, r, e in rows if r == "ungradable")[:300], "ev-design")
+            elif ctl["expected"] == "pass":
+                bad = [c["id"] for c, r, _ in req if r != "pass"]
+                if bad:
+                    add(f"control:{t}:{name}", False, f"required checks {bad} fail on a state expected to pass", "ev-design")
+            elif req and not any(r == "fail" for _, r, _ in req) and not any(c["kind"] == "judge" and c["required"] for c in task["checks"]):
+                add(f"control:{t}:{name}", False, "no required deterministic check fails on a state expected to fail", "ev-design")
+    ctl_fail = [c for c in checks if c["id"].startswith("control:") and c["outcome"] == "fail"]
+    add("controls", not ctl_fail, f"{len(controls)} grader runs on controls behaved as expected" if not ctl_fail else f"{len(ctl_fail)} control state(s) misbehaved; see the control:* checks", "ev-design")
 
     # judge calibration
     has_judge = any(c["kind"] == "judge" for task in tasks.values() for c in task["checks"])
@@ -261,7 +289,19 @@ def main(argv):
             try:
                 rep = ev.read_json(cal)
                 ev.check_record("calibration_report", rep, str(cal))
-                add("calibration", rep["status"] in ("frozen", "smoke"), f"calibration status {rep['status']!r}" + (" (smoke pilot, not a statistical gate)" if rep["status"] == "smoke" else ""), "ev-design")
+                judged = {task.get("rubric_version") for task in tasks.values() if any(c["kind"] == "judge" for c in task["checks"])}
+                pilot = all(t.get("evidence_label") == "pilot" for t in spec["tasks"])
+                kappa = (rep.get("metrics") or {}).get("kappa")
+                if judged - {rep["rubric_version"]}:
+                    add("calibration", False, f"calibration is for rubric {rep['rubric_version']!r} but tasks use {sorted(str(x) for x in judged)}; recalibrate after a rubric change", "ev-design")
+                elif rep["status"] == "frozen":
+                    add("calibration", True, "calibration frozen for the tasks' rubric version", "ev-design")
+                elif rep["status"] == "smoke":
+                    weak = kappa is None or kappa <= 0 or not (rep.get("samples") or {}).get("validation")
+                    add("calibration", False, "smoke calibration (under 30 labels) is not a statistical gate" + (f"; kappa is {kappa}" if weak else ""),
+                        "ev-design", "block" if (weak or not pilot) else "warn")
+                else:
+                    add("calibration", False, f"calibration status {rep['status']!r}", "ev-design")
                 digests["calibration"] = ev.file_digest(cal)
             except ev.EvError as e:
                 add("calibration", False, str(e), "ev-design")

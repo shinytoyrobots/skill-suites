@@ -5,5 +5,6 @@
   "dependencies": {"promptfoo": "replace-with-version"},
   "network": "none",
   "ambient_skills_hidden": true,
+  "load_extraction": null,
   "capabilities": {"skill_load_events": true, "usage": true, "cost": false}
 }

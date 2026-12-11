@@ -6,8 +6,8 @@
       source git commit and whether the working tree was dirty, and write fixtures/<arm-id>/ARM.json with
       the content tree digest. Re-running replaces the snapshot.
   python3 -I ev-stage.py workspace <exp> <task-id>
-      Copy the task's initial state into a fresh temp directory outside the experiment and the project
-      tree, and print its path. Solvers get only this directory.
+      Copy the task's initial state into <fresh temp dir>/workspace, outside the experiment and the project
+      tree, and print that path. Solvers get only that directory; bookkeeping stays beside it.
   python3 -I ev-stage.py cleanup <workspace>
       Remove a workspace made by `workspace` (refuses any other directory).
   python3 -I ev-stage.py ambient [project-dir]
@@ -16,7 +16,6 @@
 
 Stdlib only.
 """
-import os
 import shutil
 import subprocess
 import sys
@@ -26,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evlib as ev  # noqa: E402
 
-MARK = ".ev-workspace"
+MARK = ".ev-workspace"  # lives beside the workspace, never inside it
 
 
 def git(args, cwd):
@@ -42,22 +41,28 @@ def snapshot(exp, arm_id, sources):
     arm = next((a for a in spec["arms"] if a["id"] == arm_id), None)
     if arm is None:
         raise ev.EvError(f"unknown arm {arm_id!r}")
-    dest = Path(exp) / "fixtures" / arm_id
-    if dest.exists():
-        shutil.rmtree(dest)
-    (dest / "skills").mkdir(parents=True)
-    shas, dirty = set(), False
-    for s in sources:
+    if arm["kind"] == "none":
+        raise ev.EvError(f"arm {arm_id!r} is the baseline (kind 'none'); it has no skills to snapshot")
+    resolved = []
+    for s in sources:  # validate everything before touching an existing snapshot
         s = Path(s).resolve()
         if not (s / "SKILL.md").is_file():
             raise ev.EvError(f"{s}: not a skill directory (no SKILL.md)")
         if any(p.is_symlink() for p in s.rglob("*")):
             raise ev.EvError(f"{s}: contains a symlink; snapshots are flat copies")
-        shutil.copytree(s, dest / "skills" / s.name, ignore=shutil.ignore_patterns(".git", "__pycache__", ".DS_Store"))
-        sha = git(["rev-parse", "HEAD"], s)
-        shas.add(sha)
-        st = git(["status", "--porcelain", "--", str(s)], s)
-        dirty = dirty or bool(st)
+        resolved.append(s)
+    names = [s.name for s in resolved]
+    if len(set(names)) != len(names):
+        raise ev.EvError("two sources share a directory name; a snapshot holds one directory per skill")
+    dest = Path(exp) / "fixtures" / arm_id
+    if dest.exists():
+        shutil.rmtree(dest)
+    (dest / "skills").mkdir(parents=True)
+    shas, dirty = set(), False
+    for s in resolved:
+        shutil.copytree(s, dest / "skills" / s.name, ignore=shutil.ignore_patterns(".git", "__pycache__", ".DS_Store", "node_modules"))
+        shas.add(git(["rev-parse", "HEAD"], s))
+        dirty = dirty or bool(git(["status", "--porcelain", "--", str(s)], s))
     sha = shas.pop() if len(shas) == 1 else None
     info = {"arm_id": arm_id, "git_sha": sha, "dirty": dirty if sha is not None or dirty else None,
             "skills": sorted(p.name for p in (dest / "skills").iterdir())}
@@ -74,41 +79,39 @@ def workspace(exp, task_id):
     task = tasks.get(task_id)
     if task is None:
         raise ev.EvError(f"unknown task {task_id!r}")
-    tmp = Path(tempfile.mkdtemp(prefix="ev-ws-")).resolve()
-    if exp in tmp.parents or tmp in exp.parents or ".ev" in tmp.parts:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise ev.EvError(f"temp directory {tmp} is inside the experiment or project tree; set TMPDIR elsewhere")
-    init = task.get("initial_state")
-    if init:
-        src = exp / "tasks" / task_id / init
-        if not src.is_dir():
-            raise ev.EvError(f"{src}: initial_state directory not found")
-        shutil.copytree(src, tmp, dirs_exist_ok=True)
-    (tmp / MARK).write_text(task_id + "\n")
-    print(tmp)
+    root = Path(tempfile.mkdtemp(prefix="ev-ws-")).resolve()
+    try:
+        if exp in root.parents or root in exp.parents or ".ev" in root.parts:
+            raise ev.EvError(f"temp directory {root} is inside the experiment or project tree; set TMPDIR elsewhere")
+        ws = root / "workspace"
+        ws.mkdir()
+        init = task.get("initial_state")
+        if init:
+            src = exp / "tasks" / task_id / init
+            if not src.is_dir():
+                raise ev.EvError(f"{src}: initial_state directory not found")
+            shutil.copytree(src, ws, dirs_exist_ok=True)
+        (root / MARK).write_text(task_id + "\n")  # the solver sees only workspace/
+    except BaseException:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    print(ws)
     return 0
 
 
 def cleanup(path):
-    p = Path(path)
-    if not (p / MARK).is_file() or not p.name.startswith("ev-ws-"):
-        raise ev.EvError(f"{p}: not a workspace made by this script; refusing to delete")
-    shutil.rmtree(p)
-    print(f"removed {p}")
+    ws = Path(path).resolve()
+    root = ws.parent
+    if ws.name != "workspace" or not (root / MARK).is_file() or not root.name.startswith("ev-ws-"):
+        raise ev.EvError(f"{ws}: not a workspace made by this script; refusing to delete")
+    shutil.rmtree(root)
+    print(f"removed {ws}")
     return 0
 
 
 def ambient(project=None):
-    roots = os.environ.get("EV_AMBIENT_ROOTS")
-    if roots:
-        cands = [Path(x) for x in roots.split(":") if x]
-    else:
-        home = Path.home()
-        proj = Path(project or ".").resolve()
-        cands = [home / ".claude" / "skills", home / ".agents" / "skills", home / ".codex" / "skills",
-                 proj / ".claude" / "skills", proj / ".agents" / "skills", proj / ".codex" / "skills"]
     found = []
-    for c in cands:
+    for c in ev.ambient_roots(project):
         if c.is_dir():
             for s in sorted(c.iterdir()):
                 if (s / "SKILL.md").is_file():

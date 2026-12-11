@@ -11,6 +11,7 @@
 attempts.jsonl (its cost counts toward the budget) and replaces it. Any other existing row is a
 duplicate and is refused. Stdlib only.
 """
+import contextlib
 import hashlib
 import sys
 from pathlib import Path
@@ -19,6 +20,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evlib as ev  # noqa: E402
 
 RETRYABLE = {"infra_error", "missing_output", "grading_interrupted"}
+MAX_ATTEMPTS = 2  # one try and one retry
+
+
+@contextlib.contextmanager
+def locked(run_dir):
+    """Serialize read-modify-write cycles on a run's files (concurrent appends must not lose rows)."""
+    try:
+        import fcntl
+    except ImportError:  # no flock on this platform; callers must serialize appends themselves
+        yield
+        return
+    Path(run_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(run_dir) / ".ledger.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def load(exp, run_id):
@@ -37,13 +56,14 @@ def cmd_pending(exp, run_id, budget_left=None):
     spec, tasks, rec = load(exp, run_id)
     have = {ev.trial_key(r): r for r in rec["trials"]}
     arms = [a["id"] for a in spec["arms"]]
-    k = spec["trials"]["k"]
+    k = ev.allowed_rounds(spec, rec["dir"])
     cap = spec["budgets"]["max_cost"]
     left = cap - spent(rec) if budget_left is None else budget_left
     work = []
     for r in range(1, k + 1):
         for t in spec["tasks"]:
-            missing = [a for a in arms if (t["id"], a, r) not in have or have[(t["id"], a, r)]["status"] in RETRYABLE]
+            missing = [a for a in arms if (t["id"], a, r) not in have
+                       or (have[(t["id"], a, r)]["status"] in RETRYABLE and have[(t["id"], a, r)].get("attempt", 1) < MAX_ATTEMPTS)]
             if not missing:
                 continue
             # counterbalance: rotate the arm order by a hash of (task, repeat)
@@ -58,6 +78,11 @@ def cmd_pending(exp, run_id, budget_left=None):
 
 
 def cmd_append(exp, run_id, trial_path):
+    with locked(Path(exp) / "runs" / run_id):
+        return _append(exp, run_id, trial_path)
+
+
+def _append(exp, run_id, trial_path):
     spec, tasks, rec = load(exp, run_id)
     row = ev.read_json(trial_path)
     ev.check_record("trial", row, str(trial_path))
@@ -72,6 +97,8 @@ def cmd_append(exp, run_id, trial_path):
     if old:
         if old[0]["status"] not in RETRYABLE:
             raise ev.EvError(f"{trial_path}: duplicate logical result for {key}; the existing row is final ({old[0]['status']})")
+        if old[0].get("attempt", 1) >= MAX_ATTEMPTS:
+            raise ev.EvError(f"{trial_path}: {key} already used its one retry (attempt {old[0].get('attempt', 1)}, {old[0]['status']}); it stays excluded")
         attempts.append(old[0])
         rows = [r for r in rows if ev.trial_key(r) != key]
         row["attempt"] = old[0].get("attempt", 1) + 1

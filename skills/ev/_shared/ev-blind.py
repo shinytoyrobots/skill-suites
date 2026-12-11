@@ -18,6 +18,7 @@ Stdlib only.
 import hashlib
 import json
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -48,26 +49,30 @@ def prepare(exp, run_id, contrast_id, staging):
         raise ev.EvError(f"unknown contrast {contrast_id!r}")
     rd = rec["dir"]
     by = {ev.trial_key(r): r for r in rec["trials"]}
-    out_dir = Path(staging) / "judge-inputs"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    if rd.resolve() in Path(staging).resolve().parents or Path(staging).resolve() in rd.resolve().parents:
+    st, rdr = Path(staging).resolve(), rd.resolve()
+    if st == rdr or rdr in st.parents or st in rdr.parents:
         raise ev.EvError("staging directory must be separate from the run directory")
-    mapping, texts, secrets = {}, [], {a["id"] for a in spec["arms"]}
+    out_dir = Path(staging) / "judge-inputs"
+    map_path = rd / ".private" / "blind-map.json"
+    mapping = ev.read_json(map_path) if map_path.is_file() else {}  # merge: other contrasts keep their mappings
+    texts, names = [], set()
     for a in spec["arms"]:
-        secrets |= set(a.get("skills", []))
+        names |= set(a.get("skills", []))
+        if a["kind"] != "none" and len(a["id"]) >= 4:  # the baseline id ("none") and short ids are ordinary words
+            names.add(a["id"])
     for t in spec["tasks"]:
         if t["kind"] != "pairwise":
             continue
         task = tasks[t["id"]]
-        for r in range(1, spec["trials"]["k"] + 1):
+        for r in range(1, ev.allowed_rounds(spec, rd) + 1):
             tc, tb = by.get((t["id"], c["candidate"], r)), by.get((t["id"], c["baseline"], r))
             if not tc or not tb or tc["status"] != "completed" or tb["status"] != "completed":
                 continue
             pair_id = hashlib.sha256(f"{run_id}:{contrast_id}:{t['id']}:{r}".encode()).hexdigest()[:16]
-            oc, ob = (hashlib.sha256(f"{pair_id}:c".encode()).hexdigest()[:10], hashlib.sha256(f"{pair_id}:b".encode()).hexdigest()[:10])
             texts_pair = {c["candidate"]: read_output(rd, tc["output_ref"]), c["baseline"]: read_output(rd, tb["output_ref"])}
-            mapping[pair_id] = {"task_id": t["id"], "repeat": r, "contrast_id": contrast_id, "candidate": c["candidate"], "baseline": c["baseline"],
-                                "opaque": {c["candidate"]: oc, c["baseline"]: ob}}
+            if pair_id not in mapping:  # random IDs: nothing about them can be derived from the pair id
+                mapping[pair_id] = {"task_id": t["id"], "repeat": r, "contrast_id": contrast_id, "candidate": c["candidate"], "baseline": c["baseline"],
+                                    "opaque": {c["candidate"]: secrets.token_hex(5), c["baseline"]: secrets.token_hex(5)}}
             criteria = [{"id": x["id"], "question": x.get("question"), "evidence": x.get("evidence", [])} for x in task["checks"] if x["kind"] == "judge"]
             for order, (first, second) in ((1, (c["candidate"], c["baseline"])), (2, (c["baseline"], c["candidate"]))):
                 doc = {"pair_id": pair_id, "order": order, "task_prompt": task["prompt"], "criteria": criteria,
@@ -76,14 +81,15 @@ def prepare(exp, run_id, contrast_id, staging):
                        "instructions": "Judge only against the criteria. Answer A, B, tie or abstain."}
                 texts.append((f"{pair_id}-order{order}.json", json.dumps(doc, indent=2)))
     for name, body in texts:
-        for s in secrets:
-            if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(s)}(?![A-Za-z0-9_-])", body):
+        for s in names:
+            if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(s)}(?![A-Za-z0-9_-])", body, re.I):
                 raise ev.EvError(f"judge input {name} reveals {s!r} (an arm id or skill name); anonymize the output or exclude this pair")
         if str(rd) in body:
             raise ev.EvError(f"judge input {name} contains the run path")
+    out_dir.mkdir(parents=True, exist_ok=True)
     for name, body in texts:
         (out_dir / name).write_text(body, encoding="utf-8")
-    ev.write_json(rd / ".private" / "blind-map.json", mapping)
+    ev.write_json(map_path, mapping)
     print(f"wrote {len(texts)} judge inputs for {len(mapping)} pairs to {out_dir}; mapping is in {rd / '.private'}")
     return 0
 

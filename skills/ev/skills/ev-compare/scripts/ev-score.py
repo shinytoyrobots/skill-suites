@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evlib as ev  # noqa: E402
 
 VALID_FAIL = {"timeout", "budget_exhausted", "tool_loop_cap"}
+COUNTED = VALID_FAIL | {"completed"}
 
 
 class Run:
@@ -141,7 +142,9 @@ def arm_metrics(run):
                 per_task.append(usable.count("pass") / len(usable))
             if len(usable) == k:
                 full.append(usable)
-        trials = [r for r in run.rec["trials"] if r["arm_id"] == aid and r["repeat"] <= k]
+        all_trials = [r for r in run.rec["trials"] if r["arm_id"] == aid and r["repeat"] <= k]
+        # infrastructure errors and missing outputs say nothing about the arm's usage or routing
+        trials = [r for r in all_trials if r["status"] in COUNTED]
         toks = [r["tokens"]["total"] for r in trials if r["tokens"]]
         costs = [r["cost_est"] for r in trials if r["cost_est"] is not None]
         durs = [r["duration_ms"] for r in trials if r["duration_ms"] is not None]
@@ -153,9 +156,9 @@ def arm_metrics(run):
             "pass_at_k_any": ev.mean([int("pass" in u) for u in full]) if full else None,
             "pass_pow_k_all": ev.mean([int(all(o == "pass" for o in u)) for u in full]) if full else None,
             "regression": {"pass": reg.count("pass"), "fail": reg.count("fail"), "unusable": len(reg) - reg.count("pass") - reg.count("fail")},
-            "trials": len(trials),
+            "trials": len(trials), "trials_excluded_from_usage": len(all_trials) - len(trials),
             "tokens_total": sum(toks), "tokens_mean": ev.mean(toks) if toks else None, "tokens_unknown_trials": len(trials) - len(toks),
-            "cost_total": sum(costs), "cost_unknown_trials": len(trials) - len(costs),
+            "cost_total": sum(r["cost_est"] or 0 for r in all_trials), "cost_unknown_trials": len(trials) - len(costs),
             "duration_ms_mean": ev.mean(durs) if durs else None, "duration_unknown_trials": len(trials) - len(durs),
             "activation": {"trials_with_known_trace": sum(x is not None for x in act_known),
                            "trials_activated": sum(bool(x) for x in act_known),
@@ -293,11 +296,13 @@ def nig_posterior(diffs, prior):
 
 
 def complete_rounds(run, c):
+    """Matched rounds with a recorded result for every task: both arms' trials, and for a pairwise task the judgment."""
+    pairs = {(p["task_id"], p["repeat"]) for p in run.rec["pairs"] if p["contrast_id"] == c["id"]}
     n = 0
-    for r in range(1, run.spec["trials"].get("sequential", {}).get("max_rounds", run.k) + 1):
-        tab = contrast_table(run, c, r)
-        # a round is complete when every task has a recorded (even unusable) result for repeat r on both arms
-        ok = all((run.trial.get((t["id"], c["candidate"], r)) and run.trial.get((t["id"], c["baseline"], r))) or t["kind"] == "pairwise" for t in run.spec["tasks"])
+    for r in range(1, run.spec["trials"]["sequential"]["max_rounds"] + 1):
+        ok = all((t["id"], r) in pairs if t["kind"] == "pairwise"
+                 else bool(run.trial.get((t["id"], c["candidate"], r)) and run.trial.get((t["id"], c["baseline"], r)))
+                 for t in run.spec["tasks"])
         if not ok:
             break
         n = r
@@ -334,7 +339,7 @@ def build_verdict(run):
             den = counts["win_candidate"] + counts["win_baseline"] + counts["tie"]
             verd = [o["verdict"] for p in pw for o in (p["order1"], p["order2"]) if o["verdict"] != "abstain"]
             pw_info = {**counts, "net_win_rate": (counts["win_candidate"] - counts["win_baseline"]) / den if den else None,
-                       "swapped_order_agreement": sum(p.get("reason") == "agree" for p in pw) / len(pw),
+                       "swapped_order_agreement": (lambda d: sum(p.get("reason") in ("agree", "explicit_tie") for p in d) / len(d) if d else None)([p for p in pw if p.get("reason") != "abstention"]),
                        "position_reversals": sum(p.get("reason") == "position_reversal" for p in pw),
                        "first_position_preference": verd.count("first") / len(verd) if verd else None}
         ca, ba = arms[c["candidate"]], arms[c["baseline"]]
@@ -347,7 +352,8 @@ def build_verdict(run):
             "id": c["id"], "candidate": c["candidate"], "baseline": c["baseline"], "role": c["role"], "kind": c["kind"],
             "estimate_pp": None if est["estimate"] is None else 100 * est["estimate"],
             "se_pp": None if est["se"] is None else 100 * est["se"],
-            "ci95_pp": None if est["ci_low"] is None else [100 * est["ci_low"], 100 * est["ci_high"]],
+            "confidence_level": 1 - alpha,
+            "ci_pp": None if est["ci_low"] is None else [100 * est["ci_low"], 100 * est["ci_high"]],
             "df": est["df"], "p_raw": est["p"], "p_adjusted": est["p"], "method": est["method"], "independent_units": est["independent_units"],
             "n_tasks_included": est["n_tasks"], "flags": est["flags"],
             "arm_task_mean_correlation": pearson([r["cand_mean"] for r in tab["rows"] if r["cand_mean"] is not None], [r["base_mean"] for r in tab["rows"] if r["base_mean"] is not None]),
@@ -375,7 +381,7 @@ def build_verdict(run):
     for it in contrasts:
         if it["id"] in adj:
             it["p_adjusted"] = adj[it["id"]]
-        est_stub = {"ci_low": None if it["ci95_pp"] is None else 1, "estimate": it["estimate_pp"] or 0}
+        est_stub = {"ci_low": None if it["ci_pp"] is None else 1, "estimate": it["estimate_pp"] or 0}
         it["decision"] = it["decision_raw"] if mult == "none" or it["id"] not in adj else decide(est_stub, it["p_adjusted"], alpha)
     rt = routing(run)
     covered = sum(len(it["coverage"]["missing_pairs"]) for it in contrasts)
@@ -419,7 +425,8 @@ def input_digests(run):
 
 
 def coverage_report(run):
-    spec, k = run.spec, run.k
+    spec = run.spec
+    k = ev.allowed_rounds(spec, run.rec["dir"])
     expected = len(spec["tasks"]) * len(spec["arms"]) * k
     have = [r for r in run.rec["trials"] if r["repeat"] <= k]
     by = {}
@@ -490,6 +497,9 @@ def cmd_sequential(exp, run_id):
         return 2
     tab = contrast_table(run, c, rounds)
     post = nig_posterior([r["diff"] for r in tab["rows"]], seq["prior"])
+    if post is None:
+        print("no usable matched pairs in the completed rounds (every trial failed grading or was excluded); nothing to evaluate", file=sys.stderr)
+        return 2
     s, _ = spent(run)
     if post["halfwidth_95"] <= seq["precision_halfwidth"]:
         decision = "stop: precision reached"

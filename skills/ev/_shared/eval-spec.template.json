@@ -1,0 +1,24 @@
+{
+  "schema_version": "1",
+  "experiment": "replace-with-experiment-id",
+  "experiment_version": "1",
+  "mode": "skill_vs_none",
+  "arms": [
+    {"id": "none", "kind": "none", "revision": {"source": "no candidate skills installed"}},
+    {"id": "candidate", "kind": "skill", "skills": ["replace-with-skill-name"],
+     "revision": {"source": "replace with the skill directory path or repository reference", "git_sha": null, "dirty": null, "tree_digest": null}}
+  ],
+  "contrasts": [
+    {"id": "candidate-vs-none", "candidate": "candidate", "baseline": "none", "positive_direction": "candidate_minus_baseline", "role": "primary", "kind": "skill_vs_none"}
+  ],
+  "multiplicity": "none",
+  "tasks": [
+    {"id": "replace-task-1", "split": "dev", "fixture": "replace-fixture-1", "kind": "outcome", "tier": "capability", "category": "explicit", "evidence_label": "pilot"},
+    {"id": "replace-task-2", "split": "holdout", "fixture": "replace-fixture-2", "kind": "outcome", "tier": "regression", "category": "implicit", "evidence_label": "pilot"}
+  ],
+  "model": {"backend": "claude-agent-sdk", "model": "replace-with-model-id", "settings": {"tools": [], "permissions": "replace"}},
+  "budgets": {"max_cost": 0, "currency": "USD", "timeout_ms": 600000, "max_tokens_per_trial": 200000, "max_tool_calls_per_trial": 100},
+  "trials": {"policy": "fixed", "k": 3},
+  "judge": {"calibration": "inapplicable"},
+  "decision_rule": {"alpha": 0.05, "inflation_flag": 0.2, "blocking_static_findings": []}
+}

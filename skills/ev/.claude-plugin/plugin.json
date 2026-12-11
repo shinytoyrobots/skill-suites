@@ -1,0 +1,20 @@
+{
+  "name": "skill-suites-ev",
+  "displayName": "ev",
+  "version": "1.0.0",
+  "description": "Designs, builds, runs and compares fair evaluations of an AI skill or skill suite, ending in a locked verdict with lift, uncertainty, routing and cost.",
+  "author": {
+    "name": "Robin Cannon",
+    "url": "https://github.com/shinytoyrobots"
+  },
+  "homepage": "https://github.com/shinytoyrobots/skill-suites",
+  "repository": "https://github.com/shinytoyrobots/skill-suites",
+  "license": "Apache-2.0",
+  "keywords": [
+    "skill-suites",
+    "ev-design",
+    "ev-build",
+    "ev-run",
+    "ev-compare"
+  ]
+}

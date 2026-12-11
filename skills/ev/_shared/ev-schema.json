@@ -1,0 +1,493 @@
+{
+  "$id": "ev-schema",
+  "schema_version": "1",
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$"},
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "version": {"type": "string", "const": "1"},
+    "nstr": {"type": ["string", "null"]},
+    "nint": {"type": ["integer", "null"], "minimum": 0},
+    "nnum": {"type": ["number", "null"], "minimum": 0},
+    "revision": {
+      "type": "object",
+      "required": ["source"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {"type": "string"},
+        "git_sha": {"type": ["string", "null"]},
+        "dirty": {"type": ["boolean", "null"]},
+        "tree_digest": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]}
+      }
+    },
+    "arm": {
+      "type": "object",
+      "required": ["id", "kind", "revision"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"type": "string", "enum": ["none", "skill", "suite"]},
+        "skills": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "revision": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "contrast": {
+      "type": "object",
+      "required": ["id", "candidate", "baseline", "positive_direction", "role", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "candidate": {"$ref": "#/$defs/id"},
+        "baseline": {"$ref": "#/$defs/id"},
+        "positive_direction": {"type": "string", "const": "candidate_minus_baseline"},
+        "role": {"type": "string", "enum": ["primary", "secondary"]},
+        "kind": {"type": "string", "enum": ["skill_vs_none", "skill_vs_skill", "suite_vs_suite"]}
+      }
+    },
+    "task_index": {
+      "type": "object",
+      "required": ["id", "split", "fixture", "kind", "tier", "category"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "split": {"type": "string", "enum": ["dev", "holdout"]},
+        "fixture": {"$ref": "#/$defs/id"},
+        "kind": {"type": "string", "enum": ["outcome", "pairwise"]},
+        "tier": {"type": "string", "enum": ["capability", "regression"]},
+        "category": {"type": "string", "enum": ["explicit", "implicit", "contextual", "negative", "sibling_near_miss", "zero_trigger", "multi_step"]},
+        "evidence_label": {"type": "string", "enum": ["real", "examples", "pilot"]}
+      }
+    },
+    "spec": {
+      "type": "object",
+      "required": ["schema_version", "experiment", "experiment_version", "mode", "arms", "contrasts", "multiplicity", "tasks", "model", "budgets", "trials", "judge", "decision_rule"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "experiment": {"$ref": "#/$defs/id"},
+        "experiment_version": {"type": "string"},
+        "mode": {"type": "string", "enum": ["skill_vs_none", "skill_vs_skill", "suite_vs_suite"]},
+        "arms": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/arm"}},
+        "contrasts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/contrast"}},
+        "multiplicity": {"type": "string", "enum": ["none", "primary_plus_holm", "holm_all"]},
+        "tasks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/task_index"}},
+        "model": {
+          "type": "object",
+          "required": ["backend", "model", "settings"],
+          "additionalProperties": false,
+          "properties": {
+            "backend": {"type": "string", "enum": ["claude-agent-sdk", "codex", "inspect-ai", "other"]},
+            "model": {"type": "string"},
+            "settings": {"type": "object"}
+          }
+        },
+        "budgets": {
+          "type": "object",
+          "required": ["max_cost", "currency", "timeout_ms"],
+          "additionalProperties": false,
+          "properties": {
+            "max_cost": {"type": "number", "minimum": 0},
+            "currency": {"type": "string"},
+            "timeout_ms": {"type": "integer", "minimum": 1},
+            "max_tokens_per_trial": {"type": "integer", "minimum": 1},
+            "max_tool_calls_per_trial": {"type": "integer", "minimum": 1}
+          }
+        },
+        "trials": {
+          "type": "object",
+          "required": ["policy", "k"],
+          "additionalProperties": false,
+          "properties": {
+            "policy": {"type": "string", "enum": ["fixed", "sequential"]},
+            "k": {"type": "integer", "minimum": 2, "maximum": 6},
+            "sequential": {
+              "type": "object",
+              "required": ["prior", "precision_halfwidth", "max_rounds", "spend_cap"],
+              "additionalProperties": false,
+              "properties": {
+                "prior": {
+                  "type": "object",
+                  "required": ["mu0", "kappa0", "alpha0", "beta0"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "mu0": {"type": "number"},
+                    "kappa0": {"type": "number", "minimum": 0},
+                    "alpha0": {"type": "number", "minimum": 0},
+                    "beta0": {"type": "number", "minimum": 0}
+                  }
+                },
+                "precision_halfwidth": {"type": "number", "minimum": 0},
+                "max_rounds": {"type": "integer", "minimum": 2, "maximum": 6},
+                "spend_cap": {"type": "number", "minimum": 0}
+              }
+            }
+          }
+        },
+        "judge": {
+          "type": "object",
+          "required": ["calibration"],
+          "additionalProperties": false,
+          "properties": {
+            "calibration": {"type": "string", "enum": ["applicable", "inapplicable"]},
+            "thresholds": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min_kappa": {"type": "number"},
+                "min_f1": {"type": "number"},
+                "min_validation_labels": {"type": "integer", "minimum": 1}
+              }
+            }
+          }
+        },
+        "decision_rule": {
+          "type": "object",
+          "required": ["alpha"],
+          "additionalProperties": false,
+          "properties": {
+            "alpha": {"type": "number", "minimum": 0, "maximum": 1},
+            "inflation_flag": {"type": "number", "minimum": 0},
+            "blocking_static_findings": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "kind", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"type": "string", "enum": ["deterministic", "judge"]},
+        "required": {"type": "boolean"},
+        "grader": {"type": "object"},
+        "question": {"type": "string"},
+        "evidence": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "control": {
+      "type": "object",
+      "required": ["state_dir", "expected"],
+      "additionalProperties": false,
+      "properties": {
+        "state_dir": {"type": "string"},
+        "expected": {"type": "string", "enum": ["pass", "fail"]}
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expected_skills": {"type": "array", "items": {"type": "string"}},
+        "forbidden_skills": {"type": "array", "items": {"type": "string"}},
+        "expect_silence": {"type": "boolean"},
+        "handoffs": {"type": "array", "items": {"type": "array", "minItems": 2, "items": {"type": "string"}}}
+      }
+    },
+    "task": {
+      "type": "object",
+      "required": ["schema_version", "id", "prompt", "checks", "controls"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "id": {"$ref": "#/$defs/id"},
+        "prompt": {"type": "string", "minLength": 1},
+        "initial_state": {"type": "string"},
+        "evidence": {"type": "array", "items": {"type": "string"}},
+        "rubric_version": {"type": "string"},
+        "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+        "controls": {
+          "type": "object",
+          "required": ["positive", "negative"],
+          "additionalProperties": false,
+          "properties": {
+            "positive": {"$ref": "#/$defs/control"},
+            "negative": {"$ref": "#/$defs/control"},
+            "alternates": {"type": "array", "items": {"$ref": "#/$defs/control"}}
+          }
+        },
+        "routing": {"type": "object", "additionalProperties": {"$ref": "#/$defs/routing"}},
+        "first_failure": {"type": "string"}
+      }
+    },
+    "run_manifest": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "experiment", "status", "digests", "backend", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "experiment": {"$ref": "#/$defs/id"},
+        "status": {"type": "string", "enum": ["running", "partial", "complete", "failed"]},
+        "created_at": {"type": "string"},
+        "digests": {
+          "type": "object",
+          "required": ["spec", "tasks", "harness", "grader", "candidates"],
+          "additionalProperties": false,
+          "properties": {
+            "spec": {"$ref": "#/$defs/digest"},
+            "tasks": {"$ref": "#/$defs/digest"},
+            "harness": {"$ref": "#/$defs/digest"},
+            "grader": {"$ref": "#/$defs/digest"},
+            "candidates": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["git_sha", "dirty", "tree_digest"],
+                "additionalProperties": false,
+                "properties": {
+                  "git_sha": {"type": ["string", "null"]},
+                  "dirty": {"type": ["boolean", "null"]},
+                  "tree_digest": {"$ref": "#/$defs/digest"}
+                }
+              }
+            }
+          }
+        },
+        "backend": {
+          "type": "object",
+          "required": ["name", "version"],
+          "additionalProperties": false,
+          "properties": {"name": {"type": "string"}, "version": {"type": "string"}, "model_version": {"type": "string"}}
+        },
+        "settings": {"type": "object"},
+        "seeds": {"type": ["object", "null"]},
+        "stopping_log": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "trial": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "task_id", "arm_id", "repeat", "status", "output_ref", "transcript_ref", "invocations", "tokens", "duration_ms", "cost_est", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "task_id": {"$ref": "#/$defs/id"},
+        "arm_id": {"$ref": "#/$defs/id"},
+        "repeat": {"type": "integer", "minimum": 1},
+        "attempt": {"type": "integer", "minimum": 1},
+        "status": {"type": "string", "enum": ["completed", "timeout", "budget_exhausted", "tool_loop_cap", "infra_error", "missing_output", "grading_interrupted"]},
+        "error": {"type": ["string", "null"]},
+        "output_ref": {"$ref": "#/$defs/nstr"},
+        "transcript_ref": {"$ref": "#/$defs/nstr"},
+        "invocations": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "array", "items": {
+              "type": "object",
+              "required": ["skill", "kind"],
+              "additionalProperties": false,
+              "properties": {
+                "skill": {"type": "string"},
+                "kind": {"type": "string", "enum": ["tool_call", "file_read", "explicit"]},
+                "order": {"type": "integer", "minimum": 1}
+              }
+            }}
+          ]
+        },
+        "tokens": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "object", "required": ["total"], "additionalProperties": false,
+             "properties": {"input": {"$ref": "#/$defs/nint"}, "output": {"$ref": "#/$defs/nint"}, "total": {"type": "integer", "minimum": 0}}}
+          ]
+        },
+        "duration_ms": {"$ref": "#/$defs/nint"},
+        "cost_est": {"$ref": "#/$defs/nnum"},
+        "currency": {"$ref": "#/$defs/nstr"}
+      }
+    },
+    "grade": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "task_id", "arm_id", "repeat", "criterion_id", "rubric_version", "category", "required", "result", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "task_id": {"$ref": "#/$defs/id"},
+        "arm_id": {"$ref": "#/$defs/id"},
+        "repeat": {"type": "integer", "minimum": 1},
+        "criterion_id": {"$ref": "#/$defs/id"},
+        "rubric_version": {"type": "string"},
+        "category": {"type": "string", "enum": ["outcome", "selection", "following", "composition", "reflection"]},
+        "required": {"type": "boolean"},
+        "result": {"type": "string", "enum": ["pass", "fail", "ungradable"]},
+        "evidence": {"type": "string", "minLength": 1}
+      }
+    },
+    "pair_order": {
+      "type": "object",
+      "required": ["first", "second", "verdict"],
+      "additionalProperties": false,
+      "properties": {
+        "first": {"$ref": "#/$defs/id"},
+        "second": {"$ref": "#/$defs/id"},
+        "verdict": {"type": "string", "enum": ["first", "second", "tie", "abstain"]}
+      }
+    },
+    "pairwise": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "pair_id", "task_id", "repeat", "contrast_id", "candidate_arm", "baseline_arm", "order1", "order2", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "pair_id": {"type": "string", "pattern": "^[a-f0-9]{8,64}$"},
+        "task_id": {"$ref": "#/$defs/id"},
+        "repeat": {"type": "integer", "minimum": 1},
+        "contrast_id": {"$ref": "#/$defs/id"},
+        "candidate_arm": {"$ref": "#/$defs/id"},
+        "baseline_arm": {"$ref": "#/$defs/id"},
+        "order1": {"$ref": "#/$defs/pair_order"},
+        "order2": {"$ref": "#/$defs/pair_order"},
+        "result": {"type": "string", "enum": ["win_candidate", "win_baseline", "tie", "abstain"]},
+        "reason": {"type": "string", "enum": ["agree", "position_reversal", "explicit_tie", "abstention"]}
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "coverage", "budget", "totals"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "coverage": {
+          "type": "object",
+          "required": ["expected_trials", "recorded_trials", "missing_trials"],
+          "additionalProperties": false,
+          "properties": {
+            "expected_trials": {"type": "integer", "minimum": 0},
+            "recorded_trials": {"type": "integer", "minimum": 0},
+            "missing_trials": {"type": "integer", "minimum": 0},
+            "missing_by_reason": {"type": "object"}
+          }
+        },
+        "budget": {
+          "type": "object",
+          "required": ["spent", "cap", "currency", "stopped_by_budget"],
+          "additionalProperties": false,
+          "properties": {
+            "spent": {"type": "number", "minimum": 0},
+            "retry_spent": {"type": "number", "minimum": 0},
+            "cap": {"type": "number", "minimum": 0},
+            "currency": {"type": ["string", "null"]},
+            "stopped_by_budget": {"type": "boolean"}
+          }
+        },
+        "totals": {"type": "object"}
+      }
+    },
+    "eval_feedback": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "task_id", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {"type": "string", "enum": ["trivial_pass", "unverifiable_claim", "valid_alternative_rejected", "missed_failure", "always_pass", "zero_pass", "high_variance"]},
+              "task_id": {"$ref": "#/$defs/id"},
+              "criterion_id": {"$ref": "#/$defs/id"},
+              "evidence": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "calibration_report": {
+      "type": "object",
+      "required": ["schema_version", "rubric_version", "status", "applicable"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "rubric_version": {"type": "string"},
+        "applicable": {"type": "boolean"},
+        "status": {"type": "string", "enum": ["frozen", "revising", "smoke", "inapplicable"]},
+        "samples": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tune": {"type": "integer", "minimum": 0},
+            "validation": {"type": "integer", "minimum": 0},
+            "validation_pass": {"type": "integer", "minimum": 0},
+            "validation_fail": {"type": "integer", "minimum": 0}
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "precision": {"$ref": "#/$defs/nnum"},
+            "recall": {"$ref": "#/$defs/nnum"},
+            "f1": {"$ref": "#/$defs/nnum"},
+            "kappa": {"type": ["number", "null"]}
+          }
+        },
+        "undefined_metrics": {"type": "array", "items": {"type": "string"}},
+        "thresholds": {"type": "object"},
+        "disagreements": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "preflight_report": {
+      "type": "object",
+      "required": ["schema_version", "status", "input_digests", "checks"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "status": {"type": "string", "enum": ["ready", "blocked"]},
+        "input_digests": {"type": "object", "additionalProperties": {"$ref": "#/$defs/digest"}},
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "severity", "outcome", "owner", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string"},
+              "severity": {"type": "string", "enum": ["block", "warn", "info"]},
+              "outcome": {"type": "string", "enum": ["pass", "fail"]},
+              "owner": {"type": "string", "enum": ["ev-design", "ev-build"]},
+              "evidence": {"type": "string"}
+            }
+          }
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["task_id", "criterion_id", "control", "expected", "observed", "evidence"],
+            "additionalProperties": false,
+            "properties": {
+              "task_id": {"$ref": "#/$defs/id"},
+              "criterion_id": {"$ref": "#/$defs/id"},
+              "control": {"type": "string"},
+              "expected": {"type": "string"},
+              "observed": {"type": "string"},
+              "evidence": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["schema_version", "run_id", "locked", "input_digests", "k", "contrasts", "coverage", "arms", "verdict_digest"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "run_id": {"$ref": "#/$defs/id"},
+        "locked": {"type": "boolean", "const": true},
+        "input_digests": {"type": "object", "additionalProperties": {"$ref": "#/$defs/digest"}},
+        "k": {"type": "integer", "minimum": 1},
+        "contrasts": {"type": "array"},
+        "coverage": {"type": "object"},
+        "arms": {"type": "object"},
+        "verdict_digest": {"$ref": "#/$defs/digest"}
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+# Plugin metadata for the ev suite. The only hand-edited plugin file:
+# scripts/render-plugins.sh writes .claude-plugin/plugin.json here and both
+# marketplace indexes at the repo root from it. Bump version when the suite's
+# behavior changes.
+name: skill-suites-ev
+displayName: ev
+version: 1.0.0
+description: Designs, builds, runs and compares fair evaluations of an AI skill or skill suite, ending in a locked verdict with lift, uncertainty, routing and cost.
+keywords:
+  - skill-suites
+  - ev-design
+  - ev-build
+  - ev-run
+  - ev-compare
+category: development
+author:
+  name: Robin Cannon
+  url: https://github.com/shinytoyrobots
+homepage: https://github.com/shinytoyrobots/skill-suites
+repository: https://github.com/shinytoyrobots/skill-suites
+license: Apache-2.0

@@ -1,0 +1,26 @@
+{
+  "schema_version": "1",
+  "id": "replace-task-1",
+  "prompt": "The request exactly as a user would send it. Do not name the skill under test.",
+  "initial_state": "initial",
+  "evidence": ["initial/replace-with-a-file"],
+  "rubric_version": "r1",
+  "first_failure": "The first upstream failure seen in the source trace, if there is one.",
+  "checks": [
+    {"id": "output-exists", "kind": "deterministic", "required": true,
+     "grader": {"type": "file_exists", "path": "output.md"}},
+    {"id": "total-is-correct", "kind": "deterministic", "required": true,
+     "grader": {"type": "file_contains", "path": "output.md", "pattern": "replace with a regular expression"}},
+    {"id": "reads-as-traceable", "kind": "judge", "required": false,
+     "question": "Does every total in the report name the document it came from? Answer yes or no.",
+     "evidence": ["initial/replace-with-a-file"]}
+  ],
+  "controls": {
+    "positive": {"state_dir": "controls/good", "expected": "pass"},
+    "negative": {"state_dir": "controls/bad", "expected": "fail"},
+    "alternates": []
+  },
+  "routing": {
+    "candidate": {"expected_skills": ["replace-with-skill-name"], "forbidden_skills": [], "expect_silence": false}
+  }
+}

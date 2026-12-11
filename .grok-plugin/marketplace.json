@@ -25,6 +25,24 @@
       ]
     },
     {
+      "name": "skill-suites-ev",
+      "description": "Designs, builds, runs and compares fair evaluations of an AI skill or skill suite, ending in a locked verdict with lift, uncertainty, routing and cost.",
+      "version": "1.0.0",
+      "category": "development",
+      "source": {
+        "type": "local",
+        "path": "./skills/ev"
+      },
+      "homepage": "https://github.com/shinytoyrobots/skill-suites",
+      "keywords": [
+        "skill-suites",
+        "ev-design",
+        "ev-build",
+        "ev-run",
+        "ev-compare"
+      ]
+    },
+    {
       "name": "skill-suites-orch",
       "description": "Plans which of your installed skills to run for a problem, in what order and with what backups, then runs the plan with check-ins where you decide.",
       "version": "2.0.0",

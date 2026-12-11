@@ -1,0 +1,18 @@
+# Thin Promptfoo adapter. One provider per arm; each provider installs only that arm's snapshot
+# (fixtures/<arm>/skills/) into a fresh workspace made by ev-stage.py, then exports a normalized
+# trial.json for ev-ledger.py. Replace every REPLACE value. Keep this file inside harness/.
+description: ev experiment REPLACE
+providers:
+  - id: REPLACE-provider-for-the-backend
+    label: none
+    config:
+      skills_dir: null
+      workspace_command: python3 -I scripts/ev-stage.py workspace REPLACE-experiment-dir {{task_id}}
+  - id: REPLACE-provider-for-the-backend
+    label: candidate
+    config:
+      skills_dir: fixtures/candidate/skills
+      workspace_command: python3 -I scripts/ev-stage.py workspace REPLACE-experiment-dir {{task_id}}
+prompts:
+  - "{{prompt}}"
+tests: []   # generated from tasks/*/task.json; do not hand-edit grading here, grading lives in task.json

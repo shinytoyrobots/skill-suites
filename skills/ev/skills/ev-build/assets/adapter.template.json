@@ -1,0 +1,10 @@
+{
+  "backend": "claude-agent-sdk",
+  "version": "replace-with-installed-version",
+  "invocation": ["replace-with-command", "--task", "{task_prompt_file}", "--workspace", "{workspace}", "--skills", "{arm_skills_dir}", "--out", "{trial_dir}"],
+  "dependencies": {"promptfoo": "replace-with-version"},
+  "network": "none",
+  "ambient_skills_hidden": true,
+  "load_extraction": null,
+  "capabilities": {"skill_load_events": true, "usage": true, "cost": false}
+}

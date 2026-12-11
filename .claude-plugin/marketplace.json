@@ -30,6 +30,27 @@
       "category": "development"
     },
     {
+      "name": "skill-suites-ev",
+      "source": "./skills/ev",
+      "description": "Designs, builds, runs and compares fair evaluations of an AI skill or skill suite, ending in a locked verdict with lift, uncertainty, routing and cost.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Robin Cannon",
+        "url": "https://github.com/shinytoyrobots"
+      },
+      "homepage": "https://github.com/shinytoyrobots/skill-suites",
+      "repository": "https://github.com/shinytoyrobots/skill-suites",
+      "license": "Apache-2.0",
+      "keywords": [
+        "skill-suites",
+        "ev-design",
+        "ev-build",
+        "ev-run",
+        "ev-compare"
+      ],
+      "category": "development"
+    },
+    {
       "name": "skill-suites-orch",
       "source": "./skills/orch",
       "description": "Plans which of your installed skills to run for a problem, in what order and with what backups, then runs the plan with check-ins where you decide.",

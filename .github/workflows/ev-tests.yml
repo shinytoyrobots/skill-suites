@@ -1,0 +1,22 @@
+name: ev-tests
+on:
+  pull_request:
+    paths:
+      - "skills/ev/**"
+      - ".github/workflows/ev-tests.yml"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the ev suite tests
+        run: python3 -I skills/ev/_shared/tests/test_ev.py
+      - name: Check vendored copies are current
+        run: |
+          bash scripts/vendor-references.sh
+          git diff --exit-code -- skills/ev

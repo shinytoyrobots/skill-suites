@@ -1,0 +1,192 @@
+# Authorship and confirmation per field. See plugin/references/format-grammar.md.
+document: spec.md
+fields:
+  CI:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 8df7dbfa04824759378fbeb932eee62285bde0b978fbb9e2863f58476d46aa10
+  purpose-scope:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 4aaa66193f0963211387aa565944e486cb7970210da6ab528e7ae34770ec7119
+  learning-sentence:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: c0d6f533341367aaa470f6c05c2cdfb1b87dcdc8ec050db5f569f525eae07b9a
+  SCN-001/AC-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 3c814beeeda2ebb770340b5a44732c4bba231a95274482c15817d306b334a5fd
+  SCN-001/AC-02:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 191803b539ff081c7d8406ec385875d7e0f0c828c8dbbd14b4328f96b82706bb
+  SCN-001:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: c075fe2dd218293bd42de4bfd1cc73c853897d15cac7bf2d06939cb4199c7588
+  SCN-002/AC-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: b7447eab24ecd2effdec1ede7b7f7f558e5577b26d81ed608127d3eec5730534
+  SCN-002/AC-02:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 2f07108aab755970c30346c43905277e02fde0c2e8e904ccb2c398f81939b958
+  SCN-002:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 72b5cf86dec485d81d07afa56d6ea6b6edd892c7cabbcbb4d95a46919d7dea8e
+  SCN-003/AC-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 429f7c810e254a489876d35282745a73ea33965213dfde399c90ea1918115d87
+  SCN-003/AC-02:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 62c1efd3bf5535b5e42334dde6d5180240d6688c858fd9e0b219909748779e79
+  SCN-003:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 5c0e07e40f128963741a362ccdbfb2f35349502a4a2804242a1caf50c5237158
+  SCN-004/AC-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: c1b1635b9fbfa139b1d63861999b7f2d548b4628cbb3479e3eda64b2b3acc850
+  SCN-004:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 83d6067429368d941af49a0488a9d64003706f1fa81ce46458e6051cb34a1804
+  MC-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 98dc95cdad57af3ed8574942bed5afc1687853535629bc93212a83645f10f624
+  MC-02:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 5a5dfa107025400d1d34660afc47c4f193a9213a2db21c91b8eb549a786bc91d
+  MC-03:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 2be04b329af27b111a903b411f8d8278d2dd589a9719ffc45eaded44dafc5eab
+  MC-04:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: e8c2d7d66b42bcffaf9e006cb91741ba1ed339970860623513d9b049ca544482
+  MC-05:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: f2781cb9fb8e0d6624942beb45721b6bd1b3811840f910c65d5635b3806c903a
+  PRH-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: cb4c425ff94e4f1376c3f0e4ca4f63d3f6eabe560f1b30c12ac42f3b41eb42df
+  PRH-02:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 61eb6ea037679f2d31fe1f9cffcda8e171bdab6d9bc8c1f62d4b68f6b302923c
+  NFR-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 3333b707a0013afa169aaea66062ed624a08878400eddb4045c93ff2a6715ca7
+  consumers:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: f937f77a3ac3816b9ff684c61d06aa32070a64af33f01bef1ad706c94fa8f2ae
+  OI-01:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 12c803af3c65502ac361d900b7dc53cb02e63dfb3b0bf3a309f2a9ca2be0bda5
+  settled:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 1c2cc264077896586fb1b33e17cd02a4d3ca8599316feb081aa113e24037b501
+  traceability:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: 3e496e0540d692eaa16c48f8b0fb4c0ec9f656e6e42c5825e53e6eb3f3336779
+  handoff:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: Sam Rivera
+    confirmed-at: '2026-09-04'
+    sha256: f33c5a4559af7e7d3461d3ad23c10c5f864b4032996f64cff72045682e07a755

@@ -1,0 +1,18 @@
+{
+  "name": "skill-suites-idea",
+  "displayName": "idea",
+  "version": "1.0.0",
+  "description": "Takes a product idea from a hypothesis you write to a product spec you approve, with scripts that refuse to move on until each step's conditions are met.",
+  "author": {
+    "name": "Robin Cannon",
+    "url": "https://github.com/shinytoyrobots"
+  },
+  "homepage": "https://github.com/shinytoyrobots/skill-suites",
+  "repository": "https://github.com/shinytoyrobots/skill-suites",
+  "license": "Apache-2.0",
+  "keywords": [
+    "skill-suites",
+    "idea-open",
+    "idea-spec"
+  ]
+}

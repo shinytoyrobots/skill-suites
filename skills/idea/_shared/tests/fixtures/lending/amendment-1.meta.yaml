@@ -1,0 +1,24 @@
+# Authorship and confirmation per field. See plugin/references/format-grammar.md.
+document: amendment-1.md
+fields:
+  why:
+    author: human
+    basis: null
+    source: null
+    confirmed-by: null
+    confirmed-at: null
+    sha256: dc6667be9f61dedf9cb72e7d1ec8e7fc81da83ad5d20542a6004727d9358cb0b
+  change-1:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: null
+    confirmed-at: null
+    sha256: 2c784bf3c149e4583cf6922d468ddb7ef0cc7be1e465685d8a23e4f685b71aff
+  spec-effect:
+    author: agent
+    basis: inferred
+    source: null
+    confirmed-by: null
+    confirmed-at: null
+    sha256: d63bbc401e65c2ec22f18726e03fb498d88b4bbd60f16e15b45c2128c020ab2e

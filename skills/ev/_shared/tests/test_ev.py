@@ -378,6 +378,22 @@ class BuildAndRun(unittest.TestCase):
     def env(self):
         return {"TMPDIR": self.other.name, "EV_AMBIENT_ROOTS": str(Path(self.tmp.name) / "none")}
 
+    def test_preflight_help_writes_nothing(self):
+        cwd = Path.cwd()
+        with tempfile.TemporaryDirectory() as d:
+            import os
+            os.chdir(d)
+            try:
+                for flag in ("--help", "-h"):
+                    rc, out, err = run("ev-preflight.py", flag, env=self.env())
+                    self.assertEqual(rc, 0, err)
+                    self.assertIn("Preflight an ev- experiment", out)
+                rc, out, err = run("ev-preflight.py", "--bogus", env=self.env())
+                self.assertEqual(rc, 2)
+                self.assertEqual(list(Path(d).iterdir()), [])
+            finally:
+                os.chdir(cwd)
+
     def test_preflight_ready_then_blocked_on_broken_grader(self):
         root, spec = make_experiment(Path(self.tmp.name) / "e")
         rc, out, err = run("ev-preflight.py", root, env=self.env())

@@ -49,3 +49,15 @@ export function showAt(
 export function relPath(root: string, abs: string): string {
   return abs.startsWith(root + "/") ? abs.slice(root.length + 1) : abs
 }
+
+/** Repo-relative paths of the given files that exist, for staging exactly those and nothing else. */
+export function existingPaths(root: string, files: string[]): string[] {
+  return files.filter((f) => {
+    try {
+      Deno.statSync(f)
+      return true
+    } catch {
+      return false
+    }
+  }).map((f) => relPath(root, f))
+}

@@ -76,6 +76,23 @@ export async function verifyApproval(dir: string): Promise<Result> {
       ],
     }
   }
+  // The record must not have gained a tag (a new amendment or freeze) since the approval.
+  const eff = effectiveRecord(l)
+  const now0 = [eff.pin.base, ...eff.pin.amendments].filter(Boolean).sort()
+  const was0 = Object.keys(approval["record-commits"] ?? {}).sort()
+  if (now0.join(",") !== was0.join(",")) {
+    return {
+      ok: false,
+      reasons: [
+        refuse(
+          "record-amended",
+          `the record now has ${now0.join(", ")} but this spec was approved against ${
+            was0.join(", ")
+          }; re-derive the spec, then review and approve it again`,
+        ),
+      ],
+    }
+  }
   return ok([
     `approved by ${approval.approver} on ${approval.date}, revision ${approval.revision}`,
   ])

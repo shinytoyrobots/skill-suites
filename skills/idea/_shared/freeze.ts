@@ -6,8 +6,9 @@ import { parseArgs, today } from "./lib-args.ts"
 import { checkRecord } from "./check-record.ts"
 import { frontmatter, setFrontmatter } from "./lib-parse.ts"
 import { frozenTags, isReason, layout } from "./lib-record.ts"
-import { git, hasRemote, relPath, tagExists } from "./lib-git.ts"
+import { existingPaths, git, hasRemote, tagExists } from "./lib-git.ts"
 import { publish } from "./lib-publish.ts"
+import { sidecarPath } from "./lib-sidecar.ts"
 import { finish, refuse, type Result } from "./lib-refusal.ts"
 
 export async function run(argv: string[]): Promise<Result> {
@@ -69,7 +70,7 @@ export async function run(argv: string[]): Promise<Result> {
 
   return publish({
     root: l.root,
-    rel: relPath(l.root, l.dir),
+    paths: existingPaths(l.root, [l.recordPath, sidecarPath(l.recordPath)]),
     message: `Freeze record ${l.slug} (${tag}), approved by ${by}`,
     tag,
     tagMessage: `Frozen record ${l.slug}, approved by ${by} on ${date}`,

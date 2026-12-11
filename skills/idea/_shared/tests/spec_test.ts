@@ -226,6 +226,17 @@ Deno.test("a confirmed field cannot vanish behind an unanchored heading", async 
   assert(c.includes("unanchored-text"), `got ${c}`)
 })
 
+Deno.test("a remote tag of a longer slug is not this record's tag", async () => {
+  const e = makeSpecEnv()
+  const frozen = must(e.root, ["rev-parse", "frozen-elm-court-lending-v1^{commit}"])
+  must(e.root, ["tag", "amendment-elm-court-lending-extra-1", frozen])
+  must(e.root, ["push", "-q", "origin", "amendment-elm-court-lending-extra-1"])
+  must(e.root, ["tag", "frozen-elm-court-lending-v1-x", frozen])
+  must(e.root, ["push", "-q", "origin", "frozen-elm-court-lending-v1-x"])
+  const c = codes(await checkSpec(e.dir, { handoff: true }))
+  assert(!c.includes("remote-tag-not-fetched") && !c.includes("tag-not-published"), `got ${c}`)
+})
+
 Deno.test("an amendment tag that exists only on the remote refuses until fetched", async () => {
   const e = makeSpecEnv()
   const frozen = must(e.root, ["rev-parse", "frozen-elm-court-lending-v1^{commit}"])

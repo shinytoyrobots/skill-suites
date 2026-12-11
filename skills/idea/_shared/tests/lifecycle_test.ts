@@ -297,3 +297,73 @@ Deno.test("amend: an executable replacement under an unanchored subheading is no
   assert(c.includes("unanchored-text"), `got ${c}`)
   assert(!git(e.root, ["tag", "--list"]).out.includes("amendment-"))
 })
+
+Deno.test("amend: commits and pushes only the amendment and the record, not a spec in progress", async () => {
+  const e = await frozenEnv()
+  await withAmendment(e)
+  write(join(e.dir, "spec.md"), "# draft spec\n")
+  write(join(e.dir, "notes.txt"), "scratch\n")
+  assertEquals(codes(await amend([e.dir, "--number", "1", "--by", "Sam Rivera"])), [])
+  const files = must(e.root, ["show", "--name-only", "--format=", "HEAD"]).split("\n")
+  assert(
+    files.some((f) => f.endsWith("amendment-1.md")) && files.some((f) => f.endsWith("record.md")),
+  )
+  assert(!files.some((f) => f.endsWith("spec.md") || f.endsWith("notes.txt")), `got ${files}`)
+  const status = must(e.root, ["status", "--short"])
+  assert(status.includes("spec.md") && status.includes("notes.txt"))
+})
+
+Deno.test("freeze: a rejected push keeps what the person had staged, partly staged files included", async () => {
+  const e = makeEnv({ draft: true })
+  const readme = join(e.root, "README.md")
+  write(readme, "one\n")
+  must(e.root, ["add", "README.md"])
+  write(readme, "one\ntwo\n")
+  const staged = must(e.root, ["diff", "--cached"])
+  const allow = rejectPushes(e.remote)
+  assertEquals(codes(await freeze([e.dir, "--by", "Sam Rivera"])), ["push-failed"])
+  assertEquals(must(e.root, ["diff", "--cached"]), staged)
+  assertEquals(read(readme), "one\ntwo\n")
+  allow()
+})
+
+Deno.test("freeze: the first freeze on a branch with no commit is rolled back to no commit", async () => {
+  const e = makeEnv({ draft: true })
+  must(e.root, ["update-ref", "-d", "HEAD"])
+  const allow = rejectPushes(e.remote)
+  assertEquals(codes(await freeze([e.dir, "--by", "Sam Rivera"])), ["push-failed"])
+  assert(!git(e.root, ["rev-parse", "-q", "--verify", "HEAD"]).ok, "the frozen commit was kept")
+  assertEquals(git(e.root, ["tag", "--list"]).out, "")
+  assert(/^status: draft/m.test(read(join(e.dir, "record.md"))))
+  allow()
+})
+
+Deno.test("templates are found when the skill sits in a folder whose name has a space", () => {
+  const base = Deno.makeTempDirSync({ prefix: "i2s-" })
+  const skill = join(base, "my skill")
+  Deno.mkdirSync(join(skill, "scripts"), { recursive: true })
+  Deno.mkdirSync(join(skill, "assets"))
+  const shared = new URL("../", import.meta.url).pathname
+  Deno.copyFileSync(join(shared, "lib-args.ts"), join(skill, "scripts", "lib-args.ts"))
+  Deno.copyFileSync(join(shared, "deno.json"), join(skill, "scripts", "deno.json"))
+  Deno.copyFileSync(join(shared, "record.md"), join(skill, "assets", "record.md"))
+  write(
+    join(skill, "scripts", "main.ts"),
+    'import { templatePath } from "./lib-args.ts"\nconsole.log(templatePath("record.md"))\n',
+  )
+  const out = new Deno.Command("deno", {
+    args: [
+      "run",
+      "--config",
+      join(skill, "scripts", "deno.json"),
+      "--allow-read",
+      join(skill, "scripts", "main.ts"),
+    ],
+    stdout: "piped",
+    stderr: "piped",
+  }).outputSync()
+  assertEquals(
+    new TextDecoder().decode(out.stdout).trim(),
+    join(skill, "scripts", "..", "assets", "record.md").replace("scripts/../", ""),
+  )
+})

@@ -36,7 +36,9 @@ A section that does not apply says `Not applicable: <reason>`; it is never delet
 | `review-stale` | The spec or record changed after the review. Review again, or, if it was a MINOR review, the person can knowingly accept its findings for the spec as it now stands. |
 | `accept-not-minor` | Only a MINOR review can be accepted. A blocking review must be revised; a READY one needs no acceptance. |
 | `findings-required` | Name the findings that are being carried, one per line. |
+| `review-minor-unaccepted` | The review found minor revisions that were neither fixed nor knowingly accepted. Fix them and review again, or the person accepts the findings for the spec as it stands (`review.ts accept`). |
 | `review-not-isolated` | The review was done by the same assistant that wrote the spec. Say so plainly, and approve only if the person knowingly accepts it. |
 | `blocking-open-item` | An open question must be settled before hand-off. |
+| `record-amended` | The record gained an amendment (or a new freeze) after this spec was approved, so the approval is obsolete. Re-derive the spec, review it and approve it again. |
 | `spec-changed-since-approval` | The spec changed after it was approved. Check it again and re-approve. |
 | `grammar`, `vague-term`, `internal-term`, `system-actor`, `system-state-outcome`, `ears-shall`, `not-one-sentence` | A scenario line breaks the one-sentence form, uses a word that cannot be tested, names an internal part, or describes the system instead of what a person sees. Read it back and ask for a rewrite. |

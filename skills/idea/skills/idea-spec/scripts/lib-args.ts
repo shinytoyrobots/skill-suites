@@ -1,3 +1,5 @@
+import { dirname, fromFileUrl, join } from "@std/path"
+
 // Minimal flag parser: `--key value`, `--flag`, and positionals.
 export function parseArgs(argv: string[], bool: string[] = []): {
   pos: string[]
@@ -25,12 +27,12 @@ export const today = () => new Date().toISOString().slice(0, 10)
  * In the suite's own source, _shared keeps them next to the scripts, which is the fallback.
  */
 export function templatePath(name: string): string {
-  const here = new URL(".", import.meta.url).pathname
-  const installed = `${here}../assets/${name}`
+  const here = dirname(fromFileUrl(import.meta.url))
+  const installed = join(here, "..", "assets", name)
   try {
     Deno.statSync(installed)
     return installed
   } catch {
-    return `${here}${name}`
+    return join(here, name)
   }
 }

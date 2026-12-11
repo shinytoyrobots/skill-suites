@@ -4,8 +4,8 @@ import { refuse, type Result } from "./lib-refusal.ts"
 
 export type PublishPlan = {
   root: string
-  /** Path to stage and commit, relative to the repo root. */
-  rel: string
+  /** Files to stage and commit, relative to the repo root. Nothing else is touched. */
+  paths: string[]
   message: string
   tag: string
   tagMessage: string
@@ -20,10 +20,15 @@ export type PublishPlan = {
  * so a retry starts from a clean draft. (A rejected atomic push publishes nothing.)
  */
 export function publish(p: PublishPlan): Result {
-  const head0 = git(p.root, ["rev-parse", "HEAD"]).out
+  // HEAD may not exist yet (a repository with no commit): remember that, and the index as the person left it.
+  const head0 = git(p.root, ["rev-parse", "-q", "--verify", "HEAD"])
+  const index0 = git(p.root, ["write-tree"])
   const rollback = () => {
     if (tagExists(p.root, p.tag)) git(p.root, ["tag", "-d", p.tag])
-    git(p.root, ["reset", "-q", "--mixed", head0])
+    if (head0.ok) git(p.root, ["reset", "-q", "--mixed", head0.out])
+    else git(p.root, ["update-ref", "-d", "HEAD"])
+    // Put back the staged state exactly, including partly staged files; the working tree is not touched.
+    if (index0.ok) git(p.root, ["read-tree", index0.out])
     for (const [path, text] of p.originals) Deno.writeTextFileSync(path, text)
   }
   const fail = (code: string, msg: string): Result => {
@@ -40,8 +45,8 @@ export function publish(p: PublishPlan): Result {
   }
   for (
     const step of [
-      ["add", "--", p.rel],
-      ["commit", "-q", "-m", p.message, "--", p.rel],
+      ["add", "--", ...p.paths],
+      ["commit", "-q", "-m", p.message, "--", ...p.paths],
       ["tag", "-a", p.tag, "-m", p.tagMessage],
     ]
   ) {

@@ -161,6 +161,8 @@ Deno.test("re-pin: an approved amendment makes the spec stale; re-pin clears con
   await sidecar(["confirm", join(e.dir, "amendment-1.md"), "--all", "--by", "Sam Rivera"])
   assertEquals(codes(await amend([e.dir, "--number", "1", "--by", "Sam Rivera"])), [])
   assert(codes(await checkSpec(e.dir, { handoff: true })).includes("pin-stale"))
+  // The unchanged spec was approved before the amendment, so its approval no longer holds.
+  assertEquals(codes(await verifyApproval(e.dir)), ["record-amended"])
 
   const r = await initSpec([e.dir, "--repin"])
   assertEquals(codes(r), [])
@@ -187,6 +189,7 @@ Deno.test("approve: needs a current, non-blocking, independent review of exactly
   assertEquals(await ask(), ["review-not-isolated"])
   assertEquals(codes(await approve([e.dir, "--by", "Sam Rivera", "--accept-inline-review"])), [])
   await reviewed(e.dir, "MINOR")
+  assertEquals(await ask(), ["review-minor-unaccepted"])
   write(spec, read(spec).replace("within 3 seconds", "within 4 seconds"))
   await sidecar(["confirm", spec, "NFR-01", "--by", "Sam Rivera"])
   assertEquals(await ask(), ["review-stale"])

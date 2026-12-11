@@ -211,6 +211,8 @@ export function reconcileTags(l: Layout, remote: string): Reason[] {
     const [sha, ref] = line.split(/\s+/)
     const peeled = ref.endsWith("^{}")
     const name = ref.replace(/^refs\/tags\//, "").replace(/\^\{\}$/, "")
+    // The ls-remote globs also match longer slugs (`amendment-<slug>-extra-1`); keep only this record's tags.
+    if (!frozenTagRe(l.slug).test(name) && !amendTagRe(l.slug).test(name)) continue
     if (peeled || !remoteTags.has(name)) remoteTags.set(name, sha)
   }
   const reasons: Reason[] = []

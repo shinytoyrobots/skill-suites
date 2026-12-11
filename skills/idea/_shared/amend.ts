@@ -4,7 +4,7 @@
 import { join } from "@std/path"
 import { parseArgs, today } from "./lib-args.ts"
 import { extractFields, frontmatter, replaceFieldText, setFrontmatter } from "./lib-parse.ts"
-import { confirmationReasons, readSidecar } from "./lib-sidecar.ts"
+import { confirmationReasons, readSidecar, sidecarPath } from "./lib-sidecar.ts"
 import {
   amendmentTags,
   applyAmendments,
@@ -14,7 +14,7 @@ import {
   layout,
   parseChanges,
 } from "./lib-record.ts"
-import { git, hasRemote, relPath, tagExists } from "./lib-git.ts"
+import { existingPaths, git, hasRemote, tagExists } from "./lib-git.ts"
 import { publish } from "./lib-publish.ts"
 import { BLANK } from "./lib-parse.ts"
 import { finish, refuse, type Result } from "./lib-refusal.ts"
@@ -142,7 +142,12 @@ export async function run(argv: string[]): Promise<Result> {
 
   const result = publish({
     root: l.root,
-    rel: relPath(l.root, l.dir),
+    paths: existingPaths(l.root, [
+      amPath,
+      sidecarPath(amPath),
+      l.recordPath,
+      sidecarPath(l.recordPath),
+    ]),
     message: `Approve amendment ${n} to ${l.slug} (${tag}), approved by ${by}`,
     tag,
     tagMessage: `Amendment ${n} to ${l.slug}, approved by ${by} on ${date}`,

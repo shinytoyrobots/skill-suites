@@ -61,6 +61,14 @@ export async function verifyReview(l: Layout, acceptInline = false): Promise<Res
       ),
     )
   }
+  if (reviewedThis && r.verdict === "MINOR REVISIONS" && !acceptedThis) {
+    reasons.push(
+      refuse(
+        "review-minor-unaccepted",
+        "the review found minor revisions that were neither fixed nor knowingly accepted; fix them and review again, or accept the findings (review.ts accept)",
+      ),
+    )
+  }
   if (r.verdict === "BLOCKING") {
     reasons.push(
       refuse("review-blocking", "the review found blocking revisions; revise and review again"),

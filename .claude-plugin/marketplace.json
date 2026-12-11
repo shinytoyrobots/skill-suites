@@ -51,6 +51,25 @@
       "category": "development"
     },
     {
+      "name": "skill-suites-idea",
+      "source": "./skills/idea",
+      "description": "Takes a product idea from a hypothesis you write to a product spec you approve, with scripts that refuse to move on until each step's conditions are met.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Robin Cannon",
+        "url": "https://github.com/shinytoyrobots"
+      },
+      "homepage": "https://github.com/shinytoyrobots/skill-suites",
+      "repository": "https://github.com/shinytoyrobots/skill-suites",
+      "license": "Apache-2.0",
+      "keywords": [
+        "skill-suites",
+        "idea-open",
+        "idea-spec"
+      ],
+      "category": "development"
+    },
+    {
       "name": "skill-suites-orch",
       "source": "./skills/orch",
       "description": "Plans which of your installed skills to run for a problem, in what order and with what backups, then runs the plan with check-ins where you decide.",

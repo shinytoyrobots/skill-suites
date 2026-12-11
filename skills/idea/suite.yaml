@@ -1,0 +1,19 @@
+# Plugin metadata for the idea suite. The only hand-edited plugin file:
+# scripts/render-plugins.sh writes .claude-plugin/plugin.json here and both
+# marketplace indexes at the repo root from it. Bump version when the suite's
+# behavior changes.
+name: skill-suites-idea
+displayName: idea
+version: 1.0.0
+description: Takes a product idea from a hypothesis you write to a product spec you approve, with scripts that refuse to move on until each step's conditions are met.
+keywords:
+  - skill-suites
+  - idea-open
+  - idea-spec
+category: development
+author:
+  name: Robin Cannon
+  url: https://github.com/shinytoyrobots
+homepage: https://github.com/shinytoyrobots/skill-suites
+repository: https://github.com/shinytoyrobots/skill-suites
+license: Apache-2.0

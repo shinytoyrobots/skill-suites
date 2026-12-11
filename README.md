@@ -10,6 +10,7 @@ Site: <https://shinytoyrobots.github.io/skill-suites/> lists every skill with wh
 |---|---|---|
 | [`orch-`](skills/orch/README.md) | Plans which of your installed skills to run for a problem, in what order and with what backups, then runs the plan with check-ins where you decide. Two skills (formerly the six-skill `ops-` suite). | `skill-suites-orch` |
 | [`dr-`](skills/dr/README.md) | Runs deep research with working memory on disk: explores a topic for leads, or builds a challenged report whose claims an independent verifier checks against retained sources. Audits and refreshes past runs. Four skills. | `skill-suites-dr` |
+| [`idea-`](skills/idea/README.md) | Takes a product idea from a hypothesis you write to a product spec you approve. You write the claim and the result that would prove it wrong; scripts refuse to move on until each step's conditions are met. Two skills. | `skill-suites-idea` |
 | [`ev-`](skills/ev/README.md) | Evaluates a skill or suite: designs a preregistered test, builds and preflights the harness, runs matched trials with blind judging, and locks a verdict with lift, uncertainty, routing and cost. Four skills. | `skill-suites-ev` |
 
 Each suite's README covers what it does, what it writes, and what it needs from the host.
@@ -30,10 +31,12 @@ claude plugin marketplace add shinytoyrobots/skill-suites
 claude plugin install skill-suites-orch@skill-suites
 claude plugin install skill-suites-dr@skill-suites
 claude plugin install skill-suites-ev@skill-suites
+claude plugin install skill-suites-idea@skill-suites
 
 grok plugin install shinytoyrobots/skill-suites#skills/orch
 grok plugin install shinytoyrobots/skill-suites#skills/dr
 grok plugin install shinytoyrobots/skill-suites#skills/ev
+grok plugin install shinytoyrobots/skill-suites#skills/idea
 ```
 
 ## Repository layout

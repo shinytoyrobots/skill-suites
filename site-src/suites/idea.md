@@ -1,0 +1,7 @@
+## Where it came from
+
+The idea suite starts from a plain rule about hypotheses: write down the claim, and the result that would prove it wrong, before there is any data. The hypothesis record holds a claim, a kill condition, a measurement rule, a verdict for every possible result and the action each verdict triggers. The person writes the claim, the kill condition and the learning sentence. That keeps the record from becoming the agent's guess in the person's voice. Freezing as a pushed git tag makes a later change to the claim visible as a recorded amendment.
+
+The spec borrows two ideas. Scenarios use the Given, when, then form from behavior-driven development, as Dan North described it and as the Cucumber guidance on writing scenarios describes it: say what an actor does and what an actor can observe, never how the system does it. The Commander's Intent block comes from mission command in military planning. It gives the builder a few sentences on the purpose and the end state, so a gap or conflict in the scenarios can be settled by intent and not by guessing.
+
+The two pauses and the separate reviewer follow one principle: the author does not mark its own work, and a script, not the agent, decides what counts as complete. Scripts check what can be checked mechanically (ids, copied numbers, grammar, tags). A reviewer who did not write the spec judges the rest and reports it as judgment, not proof.

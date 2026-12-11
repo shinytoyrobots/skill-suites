@@ -1,0 +1,22 @@
+name: idea-tests
+on:
+  pull_request:
+    paths:
+      - "skills/idea/**"
+      - ".github/workflows/idea-tests.yml"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run the idea suite tests
+        run: deno test --config skills/idea/_shared/tests/deno.json --allow-read --allow-write --allow-run=git,deno --deny-net skills/idea/_shared/tests/
+      - name: Check vendored copies are current
+        run: |
+          bash scripts/vendor-references.sh
+          git diff --exit-code -- skills/idea

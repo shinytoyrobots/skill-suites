@@ -1,0 +1,11 @@
+# Sidecar for record.md, spec.md or an amendment. One entry per field, keyed by field id.
+# See plugin/references/format-grammar.md.
+document: <<fill: record.md>>
+fields:
+  claim:
+    author: human          # human | agent
+    basis: null            # agent text only: sourced | inferred | guessed
+    source: null           # agent text only, when basis is sourced
+    confirmed-by: null     # name of the person who confirmed, or null
+    confirmed-at: null     # YYYY-MM-DD, or null
+    sha256: <<fill: set by the confirm script, never by hand>>

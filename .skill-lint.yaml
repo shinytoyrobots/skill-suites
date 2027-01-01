@@ -1,0 +1,7 @@
+# claude-skill-lint: https://github.com/shinytoyrobots/claude-skills-linter
+# The layout is auto-detected from .claude-plugin/marketplace.json.
+default_level: 0
+ignore:
+  - "**/README.md"
+  - "**/CLAUDE.md"
+  - "node_modules/**"
